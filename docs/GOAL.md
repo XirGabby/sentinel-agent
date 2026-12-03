@@ -1,0 +1,73 @@
+# ETHGlobal Agentic Markets — Sentinel
+
+## Goal
+Ship "Sentinel" — an AI market agent — as a solo entry in the ETHGlobal
+Agentic Markets hackathon (Dec 3–10, 2026), "Start from Scratch" track,
+entrant Gabby (xirgabby). Target: Uniswap sponsor prize + top-10 finalist
+(1,000 USDC each). Build to win.
+
+## Status
+- ✅ Accepted 2026-12-03 01:25 WAT (Kartik Talwar mail).
+- ✅ Staked 2026-12-03 ~10:54 WAT: 0.0025 ETH (50% discount via X post).
+- ✅ Discord joined.
+- ✅ CMC submission is in (separate lane, under review) — ETHGlobal is now
+  the live build lane.
+- 🔄 Phase 1 DONE 2026-12-03: research + scaffold + live price-feed proof.
+  Repo scaffold at `~/workspace/sentinel-agent/` (NOT yet pushed to GitHub —
+  repo creation comes after review).
+
+## Concept
+Sentinel takes a plain-English rule ("buy WETH when it dips 2% below its
+24h average, max 0.005 ETH per trade, at most 3 trades"), watches the
+Uniswap v3 WETH/USDC pool live on-chain, and when the rule triggers,
+executes the swap on-chain via the Uniswap router inside guardrails
+(spend cap, slippage limit, token allowlist, kill switch). Every decision
+is logged with reasoning + tx hash on a live dashboard.
+
+## Track: Classic — From Scratch ("Start from Scratch")
+All work on Sentinel began AFTER the hackathon officially started (Dec 3,
+2026) — compliant. No prior project-specific code, designs, or assets are
+allowed except from public libraries or starter kits. We are NOT on a
+Continuity Track, so no existing codebase may be extended. Projects built
+before the event may still participate but will NOT qualify for partner
+prizes or the Finalist category — that is not us.
+
+## ETHGlobal submission rules (hard requirements — disqualification-level)
+
+1. **Project must start from scratch** — no adding features to existing work; boilerplate code is allowed.
+2. **Version control: commit frequently, no small commits with large changes** — when the repo is created, code must land as many small frequent commits, never one giant dump.
+3. **Open source** — the repo must stay public.
+4. **Demo video must not exceed 4 minutes, and attempts to speed up the video disqualify** — plan the demo video at normal speed, under 4 minutes (aim ~2-3 min).
+
+**Sharpened rules (ETHGlobal info page, "Important Rules"):**
+- **Start Fresh (Classic Track):** ALL work must begin AFTER the hackathon
+  officially started (Dec 3). Any prior project-specific code, designs, or
+  assets are NOT allowed unless from public libraries or starter kits.
+  Zero reuse of project-specific code from CMC or any earlier build.
+  Public libraries/SDKs/starter kits only. Do not import any CMC project
+  file, component, or feature into Sentinel.
+- **Continuity Tracks:** not our track — ignore, except to note we are NOT
+  on one, so no existing codebase may be extended.
+- **Version Control:** submissions with large single commits or missing
+  histories MAY BE DISQUALIFIED. The commit history must show progress
+  throughout the hackathon — small frequent commits from the very first
+  commit onward, every day of the event, no squashed mega-commits.
+
+Rule 1 compliance: Sentinel is a NEW project. No CMC agent-tools code was
+copied in — the scaffold (`src/price.ts`) was written fresh for this
+project; only generic patterns (e.g. how a viem client is set up) are
+reused, not whole features. The CMC stack (Express + MCP SDK + Circle
+Gateway) is not in this repo at all. (One grep hit for "cmc" in the
+scaffold is a false positive: a substring inside a base64 integrity hash
+in `package-lock.json`, not a reference to CMC.)
+
+## Hard rules (ours)
+- Sepolia testnet ONLY. Never mainnet, never real ETH, never real money.
+- Do not send any transaction in phase 1 (price feed is read-only).
+- Do not create the GitHub repo until reviewed.
+- Verify every contract address against a live on-chain read before using it.
+
+## Links
+- Event: https://ethglobal.com/events/agenticmarkets
+- Scaffold: `~/workspace/sentinel-agent/`
+- Plan: `~/workspace/goals/ethglobal-agentic-markets/plan.md`
