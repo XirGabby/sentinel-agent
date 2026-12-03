@@ -79,6 +79,20 @@ Verification log (all 2026-12-03, Sepolia):
   `quoteExactInputSingle(address,address,uint24,uint256,uint160)` signature
   reverts empty on this contract — use the V2 struct/path encoding, never
   the v1 flat signature.
+- **SwapRouter02 GOTCHA (found 2026-12-03, cost one reverted test tx):**
+  this SwapRouter02 (deployed 2024-08-08, Sourcify verified) uses the
+  NEWER 7-field `ExactInputSingleParams` — tokenIn, tokenOut, fee,
+  recipient, amountIn, amountOutMinimum, sqrtPriceLimitX96 — with **NO
+  `deadline` field**. The older 8-field struct WITH a deadline (v1
+  periphery) silently mis-encodes here: every field after `recipient`
+  shifts by one slot, and every swap reverts with an empty reason — the
+  quoter still works, the router view functions still work, and a real
+  tx reverts on-chain (0x5696cd…f39c96, 31,640 gas). The fix is the
+  7-field struct (verified live: sim returns the quoted amountOut
+  exactly). A deadline is enforced via `multicall(deadline, data)`
+  instead. The CREATE2 pool-address derivation was double-checked and
+  DOES match (the first mismatch was a bad `encodePacked` vs `abi.encode`
+  in the check itself) — the pool is fine, the struct was the bug.
 
 ### SDK versions (pinned, installed 2026-12-03)
 
@@ -191,7 +205,10 @@ Price feed is read-only. No funds moved, no repo created yet.
   Mitigation: claim early Dec 3; pool-swap route (b) as backup.
 - **Quoter/SDK gotchas**: QuoterV2 needs struct/path encoding (v1 flat
   signature reverts); v3-sdk + sdk-core versions must stay paired as
-  pinned. Mitigation: verified already in phase 1; keep pins.
+  pinned. SwapRouter02 needs the 7-field `ExactInputSingleParams` (NO
+  deadline) — the 8-field struct silently mis-encodes and every swap
+  reverts empty. Mitigation: both verified live on-chain Dec 3; keep
+  pins and the corrected ABI.
 - **Pool price artifact**: ~$47.6k/WETH on Sepolia vs ~$1.6k real. Rule
   must stay relative (vs pool TWAP). Never show the absolute number as a
   real-world price in the demo.

@@ -64,12 +64,16 @@ const ROUTER_ABI = [
       {
         name: 'params',
         type: 'tuple',
+        // NOTE: this SwapRouter02 (deployed 2024-08-08) uses the NEWER
+        // 7-field ExactInputSingleParams — there is NO `deadline` field.
+        // The 8-field struct WITH a deadline (v1 periphery) silently
+        // mis-encodes here and every swap reverts with an empty reason.
+        // A deadline is enforced via multicall(deadline, data) instead.
         components: [
           { name: 'tokenIn', type: 'address' },
           { name: 'tokenOut', type: 'address' },
           { name: 'fee', type: 'uint24' },
           { name: 'recipient', type: 'address' },
-          { name: 'deadline', type: 'uint256' },
           { name: 'amountIn', type: 'uint256' },
           { name: 'amountOutMinimum', type: 'uint256' },
           { name: 'sqrtPriceLimitX96', type: 'uint160' },
@@ -221,8 +225,6 @@ export async function executeSwap(
   const chainId = await publicClient.getChainId();
   assertSepolia(chainId);
   await ensureAllowance(publicClient, walletClient, req.tokenIn, req.amountIn);
-  const block = await publicClient.getBlock();
-  const deadline = block.timestamp + 600n; // 10 minutes
   const hash = await walletClient.writeContract({
     address: SWAP_ROUTER_02,
     abi: ROUTER_ABI,
@@ -233,7 +235,6 @@ export async function executeSwap(
         tokenOut: req.tokenOut,
         fee: POOL_FEE,
         recipient: AGENT_ADDRESS,
-        deadline,
         amountIn: req.amountIn,
         amountOutMinimum: req.amountOutMinimum,
         sqrtPriceLimitX96: 0n,

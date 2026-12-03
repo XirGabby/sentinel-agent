@@ -31,10 +31,22 @@ async function main(): Promise<void> {
   const chainId = await publicClient.getChainId();
   if (chainId !== 11155111) throw new Error(`not Sepolia (chain ${chainId})`);
 
-  // 1. Wrap 0.02 Sepolia ETH -> WETH.
-  const wrapHash = await wrapEth(publicClient, walletClient, '0.02');
-  console.log(`wrapped 0.02 ETH -> WETH, tx ${wrapHash}`);
-  logDecision({ kind: 'funding', reason: 'wrapped 0.02 Sepolia ETH -> WETH', txHash: wrapHash });
+  // Idempotent: only wrap/swap what is missing, so re-running is safe.
+  const wethBefore = await tokenBalance(publicClient, WETH);
+  if (wethBefore < parseEther('0.01')) {
+    // 1. Wrap 0.02 Sepolia ETH -> WETH.
+    const wrapHash = await wrapEth(publicClient, walletClient, '0.02');
+    console.log(`wrapped 0.02 ETH -> WETH, tx ${wrapHash}`);
+    logDecision({ kind: 'funding', reason: 'wrapped 0.02 Sepolia ETH -> WETH', txHash: wrapHash });
+  } else {
+    console.log(`WETH balance already ${formatEther(wethBefore)} — skipping wrap`);
+  }
+
+  const usdcBefore = await tokenBalance(publicClient, USDC);
+  if (usdcBefore >= 50_000_000n) {
+    console.log(`USDC balance already ${formatUnits(usdcBefore, 6)} — skipping swap`);
+    return;
+  }
 
   // 2. Swap 0.005 WETH -> USDC (at the guardrail cap) via the same
   //    guarded path the agent uses.

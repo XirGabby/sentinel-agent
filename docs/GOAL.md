@@ -15,6 +15,19 @@ entrant Gabby (xirgabby). Target: Uniswap sponsor prize + top-10 finalist
 - 🔄 Phase 1 DONE 2026-12-03: research + scaffold + live price-feed proof.
   Repo scaffold at `~/workspace/sentinel-agent/` (NOT yet pushed to GitHub —
   repo creation comes after review).
+- ✅ Phase 2 DONE 2026-12-03: public repo
+  https://github.com/XirGabby/sentinel-agent (13 commits, small frequent
+  history) — rule engine, guarded executor, AI attribution + spec docs.
+  Funding on Sepolia: wrapped 0.02 ETH → WETH (tx 0x37cb07…34d0f),
+  swapped 0.005 WETH → 236.31 test USDC (tx 0xecbad3…5d5d9be25). FIRST
+  LIVE AGENT SWAP: bought 0.0009995 WETH for 47.28 USDC (tx
+  0x522a25…110adc4, block 12262501) — a clearly-labeled MANUAL TEST, not
+  a rule trigger (rule evaluated: spot -106 bps vs TWAP, needs -200).
+  Balances after: 0.1298 Sepolia ETH, 0.0160 WETH, 189.03 test USDC.
+  Key finding: SwapRouter02 on Sepolia uses the NEWER 7-field
+  ExactInputSingleParams (NO deadline) — the 8-field struct silently
+  mis-encodes and every swap reverts empty (one reverted test tx
+  0x5696cd…f39c96 before the fix).
 
 ## Concept
 Sentinel takes a plain-English rule ("buy WETH when it dips 2% below its
