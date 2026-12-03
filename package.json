@@ -7,6 +7,7 @@
     "price": "tsx src/price.ts",
     "agent": "tsx src/agent.ts",
     "fund": "python3 scripts/run-with-key.py tsx src/fund.ts",
+    "watch": "python3 scripts/run-with-key.py npm run agent -- --once",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
