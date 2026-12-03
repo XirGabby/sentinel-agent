@@ -3,10 +3,16 @@
  *
  * A rule is plain English in, structured rule out. Supported shape:
  *
- *   "buy|sell <TOKEN> when it dips|rises <N>% below|above its 24h TWAP,
- *    max <M> ETH per trade, at most <K> trades"
+ *   "buy WETH when it dips N% below its 24h TWAP,
+ *    max M ETH per trade, at most K trades"
+ *   "sell WETH when it rises N% above its 24h TWAP,
+ *    max M ETH per trade, at most K trades"
  *
- * Tokens: WETH, USDC (the allowlist — nothing else parses).
+ * Only WETH rules are supported (the whole price machinery is
+ * WETH-priced), and only the coherent pairings: buy the dip, sell the
+ * rally. Anything else — a USDC rule, "sell ... dips", "buy ... rises",
+ * a zero/negative size, zero trades, or trailing garbage after the
+ * rule — is rejected with a clear error rather than guessed at.
  * Direction: "dips ... below" = buy the dip (price <= TWAP * (1 - N%));
  * "rises ... above" = sell the rally (price >= TWAP * (1 + N%)).
  *
@@ -46,23 +52,32 @@ export const DEFAULT_RULE_TEXT =
   'buy WETH when it dips 2% below its 24h TWAP, max 0.005 ETH per trade, at most 3 trades';
 
 const RULE_RE =
-  /^(buy|sell)\s+(WETH|USDC)\s+when\s+it\s+(dips|rises)\s+(\d+(?:\.\d+)?)%\s+(below|above)\s+(?:its\s+)?24h\s+(?:TWAP|average)(?:,?\s+max\s+(\d+(?:\.\d+)?)\s+ETH\s+per\s+trade)?(?:,?\s+at\s+most\s+(\d+)\s+trades?)?/i;
+  /^(buy|sell)\s+(WETH|USDC)\s+when\s+it\s+(dips|rises)\s+(\d+(?:\.\d+)?)%\s+(below|above)\s+(?:its\s+)?24h\s+(?:TWAP|average)(?:,?\s+max\s+(\d+(?:\.\d+)?)\s+ETH\s+per\s+trade)?(?:,?\s+at\s+most\s+(\d+)\s+trades?)?\s*\.?$/i;
 
 export function parseRule(text: string): Rule {
   const m = RULE_RE.exec(text.trim());
   if (!m) {
     throw new Error(
-      'Rule not understood. Expected: "buy|sell WETH|USDC when it dips|rises N% below|above its 24h TWAP, max M ETH per trade, at most K trades"',
+      'Rule not understood. Expected: "buy WETH when it dips N% below its 24h TWAP, max M ETH per trade, at most K trades" or "sell WETH when it rises N% above its 24h TWAP, ..."',
     );
   }
   const [, sideRaw, tokenRaw, verbRaw, pctRaw, relRaw, maxEthRaw, maxTradesRaw] = m;
   const side = sideRaw.toLowerCase() as Side;
   const token = tokenRaw.toUpperCase() as 'WETH' | 'USDC';
   const direction: Direction = verbRaw.toLowerCase() === 'dips' ? 'dip' : 'rally';
+  // Only WETH rules: the price machinery is WETH-priced (USDC per WETH).
+  if (token !== 'WETH') {
+    throw new Error(`Only WETH rules are supported (got "${token}") — the pool price is USDC per WETH`);
+  }
   // "dips below" and "rises above" are the coherent pairings; reject the
   // contradictory ones rather than guessing.
   if ((direction === 'dip') !== (relRaw.toLowerCase() === 'below')) {
     throw new Error(`Contradictory rule: "${verbRaw} ${pctRaw}% ${relRaw}" — use "dips ... below" or "rises ... above"`);
+  }
+  // The executor only implements buy-the-dip and sell-the-rally; a
+  // "sell ... dips" or "buy ... rises" rule would execute the wrong side.
+  if ((side === 'buy') !== (direction === 'dip')) {
+    throw new Error(`Unsupported rule: "${side} ... ${verbRaw}" — only "buy ... dips" and "sell ... rises" are implemented`);
   }
   const thresholdBps = Math.round(parseFloat(pctRaw) * 100);
   if (thresholdBps <= 0 || thresholdBps >= 10_000) {
@@ -70,6 +85,12 @@ export function parseRule(text: string): Rule {
   }
   const maxTradeEth = maxEthRaw ?? GUARDRAILS.maxTradeEth;
   const maxTrades = maxTradesRaw ? parseInt(maxTradesRaw, 10) : GUARDRAILS.maxTrades;
+  if (parseFloat(maxTradeEth) <= 0) {
+    throw new Error(`max ${maxTradeEth} ETH per trade must be positive`);
+  }
+  if (maxTrades < 1) {
+    throw new Error(`"at most ${maxTrades} trades" must be at least 1`);
+  }
   if (parseFloat(maxTradeEth) > parseFloat(GUARDRAILS.maxTradeEth)) {
     throw new Error(`max ${maxTradeEth} ETH per trade exceeds the guardrail cap of ${GUARDRAILS.maxTradeEth} ETH`);
   }
