@@ -1,0 +1,25 @@
+{
+  "name": "sentinel-agent",
+  "version": "1.0.0",
+  "description": "Sentinel — AI market agent for ETHGlobal Agentic Markets (Sepolia testnet only)",
+  "main": "index.js",
+  "scripts": {
+    "price": "tsx src/price.ts",
+    "agent": "tsx src/agent.ts",
+    "fund": "python3 scripts/run-with-key.py tsx src/fund.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@uniswap/sdk-core": "^7.22.0",
+    "@uniswap/v3-sdk": "^3.31.11",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}
