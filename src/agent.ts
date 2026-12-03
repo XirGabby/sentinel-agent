@@ -21,7 +21,7 @@ import { amountOutMinimumFor, createClients, executeSwap, getQuote, tokenBalance
 import { checkTrade, killSwitchActive, type TradeRequest } from './guardrails.js';
 import { logDecision } from './log.js';
 import { createClient, getPoolPrice, getTwap24h } from './pool.js';
-import { DEFAULT_RULE_TEXT, evaluateRule, parseRule, type Rule } from './rule.js';
+import { DEFAULT_RULE_TEXT, evaluateRule, parseRule, type Evaluation, type Rule } from './rule.js';
 import { loadState, saveState } from './state.js';
 
 function arg(name: string, fallback?: string): string | undefined {
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
 
     const shouldTrade = ev.triggered || manualTest;
     if (shouldTrade && !dryRun) {
-      await runTrade(publicClient, rule, price, manualTest);
+      await runTrade(publicClient, rule, price, twap, ev, manualTest);
       if (manualTest || once) break;
     } else if (shouldTrade && dryRun) {
       console.log('[dry-run] rule triggered but dry-run is on — no swap sent.');
@@ -99,6 +99,8 @@ async function runTrade(
   publicClient: ReturnType<typeof createClient>,
   rule: Rule,
   price: Awaited<ReturnType<typeof getPoolPrice>>,
+  twap: Awaited<ReturnType<typeof getTwap24h>>,
+  ev: Evaluation,
   manualTest: boolean,
 ): Promise<void> {
   // Trade size: the rule's max, or the manual-test size (0.001 ETH),
@@ -150,6 +152,7 @@ async function runTrade(
     logDecision({ kind: 'refusal', ruleText: rule.text, reason: check.reason });
     return;
   }
+  const balanceBefore = await tokenBalance(publicClient, tokenOut);
   const { walletClient } = createClients();
   const result = await executeSwap(publicClient, walletClient, req);
   // Only genuine rule-triggered trades count toward the cap — a
@@ -158,15 +161,21 @@ async function runTrade(
     rule.tradesExecuted += 1;
     saveState({ ruleText: rule.text, tradesExecuted: rule.tradesExecuted });
   }
-  const amountOutActual = await tokenBalance(publicClient, tokenOut);
+  // Actual amount out, from the tokenOut balance delta across the swap
+  // (the quote is an estimate — the log records what really landed).
+  const balanceAfter = await tokenBalance(publicClient, tokenOut);
+  const amountOutActual = balanceAfter - balanceBefore;
   const action = isBuy ? 'bought WETH with USDC' : 'sold WETH for USDC';
   console.log(
-    `[trade] ${action}: ${fmtOut(result.amountOut)} (quoted) — tx ${result.txHash}`,
+    `[trade] ${action}: ${fmtOut(amountOutActual)} out (quoted ${fmtOut(quote.amountOut)}) — tx ${result.txHash} block ${result.blockNumber}`,
   );
   logDecision({
     kind: manualTest ? 'manual-test' : 'trade',
     ruleText: rule.text,
     spotUsdcPerWeth: price.display,
+    twapUsdcPerWeth: twap.display,
+    twapSource: twap.source,
+    deviationBps: ev.deviationBps,
     reason: manualTest
       ? `MANUAL TEST swap (not a rule trigger): ${action} to verify the executor end-to-end`
       : `rule triggered — ${action}`,
@@ -175,10 +184,10 @@ async function runTrade(
     amountIn: isBuy ? formatUnits(amountIn, 6) : formatEther(amountIn),
     amountOutQuoted: fmtOut(quote.amountOut),
     amountOutMinimum: fmtOut(amountOutMinimum),
+    amountOutActual: fmtOut(amountOutActual),
     txHash: result.txHash,
-    blockNumber: price.block.toString(),
+    blockNumber: result.blockNumber.toString(),
   });
-  void amountOutActual;
 }
 
 main().catch((err) => {

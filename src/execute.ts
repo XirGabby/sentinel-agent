@@ -214,7 +214,10 @@ async function ensureAllowance(
 
 export interface SwapResult {
   txHash: `0x${string}`;
+  /** Block the swap mined in (from the receipt, not the price read). */
+  blockNumber: bigint;
   amountIn: bigint;
+  /** Quoted amount out — the caller refines this from balances. */
   amountOut: bigint;
   tokenIn: `0x${string}`;
   tokenOut: `0x${string}`;
@@ -258,6 +261,7 @@ export async function executeSwap(
   }
   return {
     txHash: hash,
+    blockNumber: receipt.blockNumber,
     amountIn: req.amountIn,
     amountOut: req.amountOutQuoted, // refined below by the caller from balances if needed
     tokenIn: req.tokenIn,

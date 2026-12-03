@@ -23,6 +23,8 @@ export interface DecisionEntry {
   amountIn?: string;
   amountOutQuoted?: string;
   amountOutMinimum?: string;
+  /** Actual amount out, from the tokenOut balance delta across the swap. */
+  amountOutActual?: string;
   txHash?: string;
   blockNumber?: string;
 }
