@@ -18,6 +18,7 @@ import {
   createPublicClient,
   createWalletClient,
   encodePacked,
+  fallback,
   http,
   parseEther,
   type PublicClient,
@@ -30,6 +31,7 @@ import {
   GUARDRAILS,
   POOL_FEE,
   QUOTER_V2,
+  RPC_FALLBACK_URL,
   RPC_URL,
   SWAP_ROUTER_02,
   USDC,
@@ -133,8 +135,15 @@ export function createClients(): { publicClient: PublicClient; walletClient: Wal
   if (account.address.toLowerCase() !== AGENT_ADDRESS.toLowerCase()) {
     throw new Error(`PRIVATE_KEY does not match the agent address ${AGENT_ADDRESS}`);
   }
-  const publicClient = createPublicClient({ chain: sepolia, transport: http(RPC_URL) });
-  const walletClient = createWalletClient({ account, chain: sepolia, transport: http(RPC_URL) });
+  const publicClient = createPublicClient({
+    chain: sepolia,
+    transport: fallback([http(RPC_URL), http(RPC_FALLBACK_URL)]),
+  });
+  const walletClient = createWalletClient({
+    account,
+    chain: sepolia,
+    transport: fallback([http(RPC_URL), http(RPC_FALLBACK_URL)]),
+  });
   return { publicClient, walletClient };
 }
 

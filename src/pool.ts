@@ -11,20 +11,28 @@
  * TWAP: the pool's oracle. `observe([86400, 0])` returns the tick
  * cumulatives 24h ago and now; the time-weighted average tick over the
  * window is (cumNow - cumThen) / 86400. The average tick converts to a
- * price the same way a spot tick does. If the pool's observation
- * cardinality is too small for a 24h lookback (observe reverts), we fall
- * back to a session TWAP: the mean of the prices this process has
- * observed since it started, seeded with the current price. The log entry
- * always records which TWAP source was used.
+ * price the same way a spot tick does. Before calling observe, we check
+ * the age of the pool's OLDEST observation (slot (observationIndex+1) %
+ * cardinality, or slot 0 if the ring never wrapped): only if it is at
+ * least 24h old does observe([86400, 0]) have real history behind it.
+ * If the oracle is younger than 24h, we fall back to a session TWAP:
+ * the mean of the prices this process has observed since it started,
+ * seeded with the current price. The log entry always records which
+ * TWAP source was used. A failure of observe() AFTER the age check
+ * passed is a real error (RPC/contract), not missing history, so it
+ * propagates instead of silently degrading to the session average.
+ *
+ * Verified live 2026-12-03: 0.05% pool observationCardinality 900,
+ * oldest observation 26.2h old — the oracle genuinely covers 24h.
  *
  * NOTE: the Sepolia pool price is a testnet artifact (~$47k/WETH at the
  * time of writing, vs ~$1.6k on mainnet). Sentinel's rule is therefore
  * RELATIVE: pool price vs the pool's own 24h TWAP — never an absolute
  * real-world level.
  */
-import { createPublicClient, http, type PublicClient } from 'viem';
+import { createPublicClient, fallback, http, type PublicClient } from 'viem';
 import { sepolia } from 'viem/chains';
-import { POOL_005, RPC_URL } from './config.js';
+import { POOL_005, RPC_FALLBACK_URL, RPC_URL } from './config.js';
 
 const POOL_ABI = [
   {
@@ -49,6 +57,18 @@ const POOL_ABI = [
     outputs: [
       { name: 'tickCumulatives', type: 'int56[]' },
       { name: 'secondsPerLiquidityCumulativeX128s', type: 'uint160[]' },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'observations',
+    inputs: [{ name: 'index', type: 'uint256' }],
+    outputs: [
+      { name: 'blockTimestamp', type: 'uint32' },
+      { name: 'tickCumulative', type: 'int56' },
+      { name: 'secondsPerLiquidityCumulativeX128', type: 'uint160' },
+      { name: 'initialized', type: 'bool' },
     ],
     stateMutability: 'view',
   },
@@ -141,7 +161,12 @@ export function scaledToDisplay(scaled: bigint): string {
 }
 
 export function createClient(rpcUrl: string = RPC_URL): PublicClient {
-  return createPublicClient({ chain: sepolia, transport: http(rpcUrl) });
+  // Fallback RPC: if the primary endpoint 403s or times out, viem
+  // retries the call on the fallback instead of failing the cycle.
+  return createPublicClient({
+    chain: sepolia,
+    transport: fallback([http(rpcUrl), http(RPC_FALLBACK_URL)]),
+  });
 }
 
 export async function getPoolPrice(
@@ -174,7 +199,34 @@ export async function getTwap24h(
   pool: `0x${string}` = POOL_005,
   sessionPrices: bigint[] = [],
 ): Promise<Twap> {
-  try {
+  // Age-check the oracle first: the oldest observation sits at
+  // (observationIndex + 1) % cardinality (or slot 0 if the ring never
+  // wrapped — that slot is uninitialized, timestamp 0, in that case).
+  const slot0 = await client.readContract({ address: pool, abi: POOL_ABI, functionName: 'slot0' });
+  const observationIndex = slot0[2];
+  const cardinality = slot0[3];
+  const oldestSlot = cardinality > 0 ? (observationIndex + 1) % cardinality : 0;
+  const oldest = (await client.readContract({
+    address: pool,
+    abi: POOL_ABI,
+    functionName: 'observations',
+    args: [BigInt(oldestSlot)],
+  })) as readonly [number, bigint, bigint, boolean];
+  let oldestTs = Number(oldest[0]);
+  if (oldestTs === 0) {
+    const first = (await client.readContract({
+      address: pool,
+      abi: POOL_ABI,
+      functionName: 'observations',
+      args: [0n],
+    })) as readonly [number, bigint, bigint, boolean];
+    oldestTs = Number(first[0]);
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (oldestTs > 0 && nowSec - oldestTs >= 86400) {
+    // Genuine 24h of oracle history: observe() must succeed. If it
+    // throws here, that is a real RPC/contract error — let it propagate
+    // rather than silently trading on a weaker TWAP.
     const [tickCumulatives] = await client.readContract({
       address: pool,
       abi: POOL_ABI,
@@ -186,14 +238,13 @@ export async function getTwap24h(
     const avgTick = Number((cumNow - cumThen) / 86400n);
     const scaled = tickToUsdcPerWethScaled(avgTick);
     return { scaled, display: scaledToDisplay(scaled), source: 'oracle' };
-  } catch {
-    // Pool oracle has no 24h history (cardinality too small). Fall back
-    // to the mean of this session's observations, seeded with spot.
-    if (sessionPrices.length > 0) {
-      const sum = sessionPrices.reduce((a, b) => a + b, 0n);
-      const scaled = sum / BigInt(sessionPrices.length);
-      return { scaled, display: scaledToDisplay(scaled), source: 'session' };
-    }
-    throw new Error('TWAP unavailable: pool oracle has no 24h history and no session observations yet');
   }
+  // Pool oracle has no 24h history yet. Fall back to the mean of this
+  // session's observations, seeded with spot.
+  if (sessionPrices.length > 0) {
+    const sum = sessionPrices.reduce((a, b) => a + b, 0n);
+    const scaled = sum / BigInt(sessionPrices.length);
+    return { scaled, display: scaledToDisplay(scaled), source: 'session' };
+  }
+  throw new Error('TWAP unavailable: pool oracle has no 24h history and no session observations yet');
 }
