@@ -44,7 +44,9 @@ async function main(): Promise<void> {
   const dryRun = hasFlag('--dry-run');
   const manualTest = hasFlag('--manual-test');
   const once = hasFlag('--once');
-  const intervalSec = parseInt(arg('--interval', '60')!, 10);
+  // Guard against garbage --interval values (NaN would spin the loop
+  // with no delay); clamp to at least 5s between cycles.
+  const intervalSec = Math.max(5, parseInt(arg('--interval', '60')!, 10) || 60);
 
   if (killSwitchActive()) {
     console.log('Kill switch active (KILL file present) — halting.');
@@ -63,31 +65,49 @@ async function main(): Promise<void> {
       console.log('Kill switch active — halting.');
       break;
     }
-    const price = await getPoolPrice(publicClient, POOL_005);
-    sessionPrices.push(price.scaled);
-    const twap = await getTwap24h(publicClient, POOL_005, sessionPrices);
-    const ev = evaluateRule(rule, price.scaled, twap.scaled);
-    console.log(
-      `[eval] block ${price.block} spot ${price.display} USDC/WETH | TWAP(${twap.source}) ${twap.display} | ${ev.reason}`,
-    );
-    logDecision({
-      kind: 'evaluation',
-      ruleText: rule.text,
-      spotUsdcPerWeth: price.display,
-      twapUsdcPerWeth: twap.display,
-      twapSource: twap.source,
-      deviationBps: ev.deviationBps,
-      reason: ev.reason,
-      blockNumber: price.block.toString(),
-    });
+    try {
+      const price = await getPoolPrice(publicClient, POOL_005);
+      sessionPrices.push(price.scaled);
+      // Cap the session history so a long-running loop cannot grow it
+      // without bound (only the latest 1000 observations are kept).
+      if (sessionPrices.length > 1000) sessionPrices.splice(0, sessionPrices.length - 1000);
+      const twap = await getTwap24h(publicClient, POOL_005, sessionPrices);
+      const ev = evaluateRule(rule, price.scaled, twap.scaled);
+      console.log(
+        `[eval] block ${price.block} spot ${price.display} USDC/WETH | TWAP(${twap.source}) ${twap.display} | ${ev.reason}`,
+      );
+      logDecision({
+        kind: 'evaluation',
+        ruleText: rule.text,
+        spotUsdcPerWeth: price.display,
+        twapUsdcPerWeth: twap.display,
+        twapSource: twap.source,
+        deviationBps: ev.deviationBps,
+        reason: ev.reason,
+        blockNumber: price.block.toString(),
+      });
 
-    const shouldTrade = ev.triggered || manualTest;
-    if (shouldTrade && !dryRun) {
-      await runTrade(publicClient, rule, price, twap, ev, manualTest);
-      if (manualTest || once) break;
-    } else if (shouldTrade && dryRun) {
-      console.log('[dry-run] rule triggered but dry-run is on — no swap sent.');
-      if (once) break;
+      const shouldTrade = ev.triggered || manualTest;
+      if (shouldTrade && !dryRun) {
+        await runTrade(publicClient, rule, price, twap, ev, manualTest);
+        if (manualTest || once) break;
+      } else if (shouldTrade && dryRun) {
+        console.log('[dry-run] rule triggered but dry-run is on — no swap sent.');
+        if (once) break;
+      }
+    } catch (err) {
+      // A failed cycle (e.g. RPC down, quote reverted) is logged as a
+      // refusal, never swallowed: the watch stays silent on "no
+      // trigger" but never silent on errors. In --once mode the process
+      // exits nonzero so the caller (cron) can see the failure.
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[cycle-error] ${msg}`);
+      logDecision({ kind: 'refusal', ruleText: rule.text, reason: `watch cycle failed: ${msg}` });
+      if (once) {
+        process.exitCode = 1;
+        break;
+      }
+      // Loop mode: wait out the interval and try again.
     }
 
     if (once) break;
