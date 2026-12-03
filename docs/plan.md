@@ -129,12 +129,10 @@ do not rely on it without a live read.)
 ### Wallet + funding (Sepolia testnet only)
 
 - Farming wallet `0x6Ff90F36913Cd898254C0BAAE4c15d1FE856a7C0` holds
-  **0.149765795947050218 Sepolia ETH** (live `cast balance` check
-  2026-12-03; chain 11155111 confirmed). Note: the standing record said
-  0.0497 ETH — the live balance is 0.1 ETH higher; source of the extra
-  unknown (likely a faucet top-up). Gas is ample either way.
-- Farming wallet holds **0 test USDC and 0 test WETH** (live `balanceOf`
-  checks 2026-12-03).
+  **0.1298 Sepolia ETH, 0.006 WETH, 662.18 test USDC** (live checks
+  2026-12-03 after the phase 3 top-up; was 0.1498 ETH / 0 WETH /
+  0 USDC before funding). Gas is ample; USDC covers ~2.7 max-size
+  trades.
 - Test USDC routes:
   - **(a) Circle faucet** — https://faucet.circle.com — 20 USDC per
     request, once every 2 hours per address/network, no account, reCAPTCHA
@@ -147,31 +145,92 @@ do not rely on it without a live read.)
 ### No transactions in phase 1
 Price feed is read-only. No funds moved, no repo created yet.
 
+## Phase 2 — DONE 2026-12-03 (repo + rule engine + executor + first swap)
+
+- Public repo https://github.com/XirGabby/sentinel-agent (13 commits,
+  small frequent history) — rule engine, TWAP oracle, guardrails,
+  executor, agent loop + decision log, AI attribution + spec docs.
+- Funding on Sepolia: wrapped 0.02 ETH → WETH (tx `0x37cb07…34d0f`),
+  swapped 0.005 WETH → 236.31 test USDC (tx `0xecbad3…5d5d9be25`).
+- FIRST LIVE AGENT SWAP: bought 0.0009995 WETH for 47.28 test USDC
+  (tx `0x522a25…110adc4`, block 12262501) — a clearly-labeled MANUAL
+  TEST, not a rule trigger (rule evaluated: spot −106 bps vs TWAP,
+  needs −200). Balances after: 0.1298 Sepolia ETH, 0.0160 WETH,
+  189.03 test USDC.
+- Key finding: SwapRouter02 on Sepolia uses the NEWER 7-field
+  ExactInputSingleParams (NO deadline) — the 8-field struct silently
+  mis-encodes and every swap reverts empty (one reverted test tx
+  `0x5696cd…f39c96` before the fix).
+
+## Phase 3 — DONE 2026-12-03 (review + minor fixes + watch loop)
+
+Review pass over every repo file; fixes landed as small commits
+(`152aad8`, `f4c5c5e`, `0b4012f`, `a287da2`, `4b9fa1d`, `cd2fd7b`,
+`13b8595`, `857ff29`, `c5b4039`):
+
+- **TWAP window VERIFIED (the open question):** 0.05% pool
+  observationCardinality **900**, oldest observation **26.2h old** —
+  the oracle genuinely covers a full 24h, so the "oracle" TWAP source
+  in the log is real, no adjustment to the rule or TWAP docs needed.
+  The TWAP read now age-checks the oldest observation before calling
+  observe() instead of silently falling back to the session average on
+  ANY error (an RPC/contract failure after the age check now
+  propagates and is logged as a failed cycle). Fallback RPC
+  (`eth.llamarpc.com`) added to both clients.
+- **Rule parser hardened (14 cases tested, all pass):** rejects
+  unsupported sides ("sell ... dips", "buy ... rises" — the executor
+  only implements buy-the-dip and sell-the-rally), non-WETH rules,
+  zero/negative sizes, zero trades, and trailing garbage; trailing
+  period still accepted.
+- **Executor now implements the sell direction** (was buy-only while
+  the parser allowed sell rules — a real semantic bug).
+- **Trade count persists across runs** (`logs/state.json`, gitignored,
+  keyed by rule text) so the 3-trade cap holds across hourly `--once`
+  runs, not just within one process. Manual-test swaps never count.
+- **Trade log now records the actual amount out** (tokenOut balance
+  delta) and the swap's real block (from the receipt), plus TWAP +
+  deviation on every trade entry — no more quoted-only figures.
+- **Failed cycles are logged, never swallowed:** a cycle error
+  (RPC down, quote reverted) writes a `refusal` entry and exits
+  nonzero in `--once` mode. `--interval` is validated (NaN → 60s,
+  minimum 5s); session history capped at 1000 observations.
+- **Funding topped up for the watch:** `fund` now targets 650 USDC
+  (≈2.7 max-size trades) and only wraps ETH when WETH is short. Two
+  0.005 WETH → USDC swaps (txs `0x95c6ec…ec5f9`, `0xefa9a1…f8c`);
+  balances now **0.1298 Sepolia ETH, 0.006 WETH, 662.18 test USDC**;
+  a third run returns early ("already funded").
+- **Watch loop:** `npm run watch` = one live evaluation cycle
+  (`python3 scripts/run-with-key.py npm run agent -- --once`).
+  Dry-run + live single-check tested 2026-12-03 ~11:45 WAT: both
+  evaluated cleanly (spot 47,330.97 vs TWAP 47,780.07, **−93 bps**,
+  needs ≤ −200 bps), logged "no trigger", no swap, exit 0.
+- Hourly cron `sentinel-watch-hourly` (Africa/Lagos) runs the single
+  check; silent on no-trigger, reports a genuine trigger + swap with
+  tx hash and trigger numbers to the main chat. Never fakes a trigger.
+- Checked and found already correct: tick→price math (cross-checked
+  0.003% vs sqrtPrice), QuoterV2 path encoding, guardrail slippage
+  floor, kill-switch behavior, chain-id assertion, decision-log
+  honesty (manual vs triggered). The `expiresAt` rule field is dead
+  (parsed by nothing) but harmless — left as is.
+
+### Rule status after phase 3
+Spot 47,330.97 USDC/WETH vs 24h TWAP 47,780.07 → **−93 bps**
+(needs ≤ −200 bps). No natural trigger yet; the watch loop is now
+watching hourly for one before the Dec 7 demo.
+
 ## Remaining phases (Dec 3–10)
 
-### Dec 3 (today, after review) — repo + funding
-- Create public GitHub repo `sentinel-agent` (user: XirGabby), push the
-  scaffold as small frequent commits from the very first commit onward
-  (rule 2 / Version Control — large single commits or missing history MAY
-  BE DISQUALIFIED; history must show progress every day Dec 3–10, no
-  squashed mega-commits).
-- Fund test USDC via Circle faucet (user tap) — 20 USDC; verify `balanceOf`.
-- Confirm the exact submission deadline/time on the event page (event ends
+### Dec 3 — repo + funding ✅ DONE (phase 2 + phase 3 top-up)
+- Public GitHub repo `sentinel-agent` created, scaffold pushed as small
+  frequent commits. Funding via pool swap (route b) — Circle faucet
+  not needed. Submission deadline/time still to confirm (event ends
   Dec 10 — verify the cutoff hour, do not assume).
 
-### Dec 4 — rule engine + watcher
-- Rule parser: plain-English rule → structured rule (asset, trigger,
-  threshold, max per trade, max trades). Start with the one demo rule.
-- Watcher: poll pool price every N seconds; maintain a rolling 24h TWAP
-  from pool observations (`observe()` / TWAP via the pool's oracle).
-- Decision log: append-only log of every evaluation (price, TWAP, rule
-  state, triggered or not, reasoning string).
+### Dec 4 — rule engine + watcher ✅ DONE (phase 2)
+- Rule parser + watcher + decision log live; TWAP via pool oracle.
 
-### Dec 5 — executor (testnet swaps)
-- Quote via QuoterV2 (path-encoded, as verified), build
-  `exactInputSingle` on SwapRouter02, dry-run mode first (quote + sim,
-  no send), then ONE live test swap on Sepolia (tiny size, testnet only).
-- Verify the swap on-chain (tx hash, amounts, pool price moved).
+### Dec 5 — executor (testnet swaps) ✅ DONE (phase 2)
+- QuoterV2 + SwapRouter02 live; first swap verified on-chain.
 
 ### Dec 6 — guardrails + dashboard
 - Guardrails, all enforced before any send: spend cap per trade, slippage
@@ -226,9 +285,9 @@ Price feed is read-only. No funds moved, no repo created yet.
   submission regardless of how good the build is.
 
 ## Demo / submission checklist
-- [ ] Public GitHub repo, README, small frequent commit history
+- [x] Public GitHub repo, README, small frequent commit history
 - [ ] Live dashboard (Vercel) showing price, rule, decisions + tx hashes
-- [ ] At least one real Sepolia swap executed by the agent (tx hash)
+- [x] At least one real Sepolia swap executed by the agent (tx hash)
 - [ ] Demo video 2–4 min (aim ~3 min), normal speed — under 2 min or over 4 min = automatic rejection
 - [ ] ETHGlobal submission form completed before the Dec 10 close
 - [ ] Nothing on mainnet, no real money anywhere in the build

@@ -12,9 +12,9 @@ entrant Gabby (xirgabby). Target: Uniswap sponsor prize + top-10 finalist
 - ✅ Discord joined.
 - ✅ CMC submission is in (separate lane, under review) — ETHGlobal is now
   the live build lane.
-- 🔄 Phase 1 DONE 2026-12-03: research + scaffold + live price-feed proof.
-  Repo scaffold at `~/workspace/sentinel-agent/` (NOT yet pushed to GitHub —
-  repo creation comes after review).
+- ✅ Phase 1 DONE 2026-12-03: research + scaffold + live price-feed proof.
+  Repo scaffold at `~/workspace/sentinel-agent/`, pushed to GitHub in
+  phase 2 (public).
 - ✅ Phase 2 DONE 2026-12-03: public repo
   https://github.com/XirGabby/sentinel-agent (13 commits, small frequent
   history) — rule engine, guarded executor, AI attribution + spec docs.
@@ -28,6 +28,15 @@ entrant Gabby (xirgabby). Target: Uniswap sponsor prize + top-10 finalist
   ExactInputSingleParams (NO deadline) — the 8-field struct silently
   mis-encodes and every swap reverts empty (one reverted test tx
   0x5696cd…f39c96 before the fix).
+- ✅ Phase 3 DONE 2026-12-03: review + minor fixes + hourly watch loop.
+  TWAP oracle window VERIFIED (cardinality 900, oldest obs 26.2h —
+  genuine 24h coverage). Parser hardened (14 cases tested, all pass),
+  sell direction implemented, trade count persists across runs
+  (manual tests excluded), trade log records actual amounts + swap
+  block, failed cycles logged, fallback RPC added. Funding topped up:
+  662.18 test USDC (~2.7 max-size trades). Hourly watch `npm run watch`
+  tested dry-run + live (both no-trigger, exit 0). Rule status:
+  spot −93 bps vs TWAP (needs −200) — no natural trigger yet.
 
 ## Concept
 Sentinel takes a plain-English rule ("buy WETH when it dips 2% below its
