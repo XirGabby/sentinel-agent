@@ -101,26 +101,44 @@ async function runTrade(
   price: Awaited<ReturnType<typeof getPoolPrice>>,
   manualTest: boolean,
 ): Promise<void> {
-  // Demo trade: buy WETH with USDC, sized at the rule's max or the
-  // manual-test size (0.001 ETH), whichever is smaller.
+  // Trade size: the rule's max, or the manual-test size (0.001 ETH),
+  // whichever is smaller. Buy = spend USDC to get WETH; sell = spend
+  // WETH to get USDC. (The parser only accepts buy-the-dip and
+  // sell-the-rally, so `rule.side` always matches the direction.)
   const sizeEth = manualTest ? '0.001' : rule.maxTradeEth;
   const amountInEth = parseEther(sizeEth);
-  // USDC needed for `sizeEth` WETH at the spot price (USDC per WETH):
-  // usdc = eth * price(scaled 1e6) / 1e6, in USDC base units (6 decimals).
-  const usdcNeeded = (amountInEth * price.scaled) / 1_000_000n / 10n ** 12n;
-  const usdcBalance = await tokenBalance(publicClient, USDC);
-  if (usdcBalance < usdcNeeded) {
-    const reason = `cannot trade: USDC balance ${formatUnits(usdcBalance, 6)} < needed ${formatUnits(usdcNeeded, 6)} — fund via npm run fund`;
-    console.log(reason);
-    logDecision({ kind: 'refusal', ruleText: rule.text, reason });
-    return;
+  const isBuy = rule.side === 'buy';
+  const tokenIn = isBuy ? USDC : WETH;
+  const tokenOut = isBuy ? WETH : USDC;
+  const fmtOut = (v: bigint): string => (isBuy ? formatEther(v) : formatUnits(v, 6));
+  let amountIn: bigint;
+  if (isBuy) {
+    // USDC needed for `sizeEth` WETH at the spot price (USDC per WETH):
+    // usdc = eth * price(scaled 1e6) / 1e6, in USDC base units (6 decimals).
+    amountIn = (amountInEth * price.scaled) / 1_000_000n / 10n ** 12n;
+    const usdcBalance = await tokenBalance(publicClient, USDC);
+    if (usdcBalance < amountIn) {
+      const reason = `cannot trade: USDC balance ${formatUnits(usdcBalance, 6)} < needed ${formatUnits(amountIn, 6)} — fund via npm run fund`;
+      console.log(reason);
+      logDecision({ kind: 'refusal', ruleText: rule.text, reason });
+      return;
+    }
+  } else {
+    amountIn = amountInEth; // WETH amount, in wei
+    const wethBalance = await tokenBalance(publicClient, WETH);
+    if (wethBalance < amountIn) {
+      const reason = `cannot trade: WETH balance ${formatEther(wethBalance)} < needed ${formatEther(amountIn)} — fund via npm run fund`;
+      console.log(reason);
+      logDecision({ kind: 'refusal', ruleText: rule.text, reason });
+      return;
+    }
   }
-  const quote = await getQuote(publicClient, USDC, WETH, usdcNeeded);
+  const quote = await getQuote(publicClient, tokenIn, tokenOut, amountIn);
   const amountOutMinimum = amountOutMinimumFor(quote);
   const req: TradeRequest = {
-    tokenIn: USDC,
-    tokenOut: WETH,
-    amountIn: usdcNeeded,
+    tokenIn,
+    tokenOut,
+    amountIn,
     amountInEthEquivalent: amountInEth,
     amountOutMinimum,
     amountOutQuoted: quote.amountOut,
@@ -140,22 +158,23 @@ async function runTrade(
     rule.tradesExecuted += 1;
     saveState({ ruleText: rule.text, tradesExecuted: rule.tradesExecuted });
   }
-  const amountOutActual = await tokenBalance(publicClient, WETH);
+  const amountOutActual = await tokenBalance(publicClient, tokenOut);
+  const action = isBuy ? 'bought WETH with USDC' : 'sold WETH for USDC';
   console.log(
-    `[trade] bought ${formatEther(result.amountOut)} WETH for ${formatUnits(usdcNeeded, 6)} USDC — tx ${result.txHash}`,
+    `[trade] ${action}: ${fmtOut(result.amountOut)} (quoted) — tx ${result.txHash}`,
   );
   logDecision({
     kind: manualTest ? 'manual-test' : 'trade',
     ruleText: rule.text,
     spotUsdcPerWeth: price.display,
     reason: manualTest
-      ? `MANUAL TEST swap (not a rule trigger): bought WETH with USDC to verify the executor end-to-end`
-      : `rule triggered — bought WETH with USDC`,
-    tokenIn: USDC,
-    tokenOut: WETH,
-    amountIn: formatUnits(usdcNeeded, 6),
-    amountOutQuoted: formatEther(quote.amountOut),
-    amountOutMinimum: formatEther(amountOutMinimum),
+      ? `MANUAL TEST swap (not a rule trigger): ${action} to verify the executor end-to-end`
+      : `rule triggered — ${action}`,
+    tokenIn,
+    tokenOut,
+    amountIn: isBuy ? formatUnits(amountIn, 6) : formatEther(amountIn),
+    amountOutQuoted: fmtOut(quote.amountOut),
+    amountOutMinimum: fmtOut(amountOutMinimum),
     txHash: result.txHash,
     blockNumber: price.block.toString(),
   });
