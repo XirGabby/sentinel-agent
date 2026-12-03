@@ -2,3 +2,4 @@ node_modules/
 KILL
 .env
 *.local
+logs/state.json

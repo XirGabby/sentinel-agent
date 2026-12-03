@@ -22,6 +22,7 @@ import { checkTrade, killSwitchActive, type TradeRequest } from './guardrails.js
 import { logDecision } from './log.js';
 import { createClient, getPoolPrice, getTwap24h } from './pool.js';
 import { DEFAULT_RULE_TEXT, evaluateRule, parseRule, type Rule } from './rule.js';
+import { loadState, saveState } from './state.js';
 
 function arg(name: string, fallback?: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -33,6 +34,13 @@ const hasFlag = (name: string): boolean => process.argv.includes(name);
 async function main(): Promise<void> {
   const ruleText = arg('--rule', DEFAULT_RULE_TEXT)!;
   const rule = parseRule(ruleText);
+  // The trade cap survives across runs: reload the persisted count.
+  // (Manual-test swaps never counted — see runTrade.)
+  const persisted = loadState(rule.text);
+  rule.tradesExecuted = persisted.tradesExecuted;
+  if (persisted.tradesExecuted > 0) {
+    console.log(`Resumed: rule already executed ${persisted.tradesExecuted}/${rule.maxTrades} trades`);
+  }
   const dryRun = hasFlag('--dry-run');
   const manualTest = hasFlag('--manual-test');
   const once = hasFlag('--once');
@@ -126,7 +134,12 @@ async function runTrade(
   }
   const { walletClient } = createClients();
   const result = await executeSwap(publicClient, walletClient, req);
-  rule.tradesExecuted += 1;
+  // Only genuine rule-triggered trades count toward the cap — a
+  // manual-test swap is an executor check, not a rule execution.
+  if (!manualTest) {
+    rule.tradesExecuted += 1;
+    saveState({ ruleText: rule.text, tradesExecuted: rule.tradesExecuted });
+  }
   const amountOutActual = await tokenBalance(publicClient, WETH);
   console.log(
     `[trade] bought ${formatEther(result.amountOut)} WETH for ${formatUnits(usdcNeeded, 6)} USDC — tx ${result.txHash}`,
