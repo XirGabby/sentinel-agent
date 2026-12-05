@@ -27,6 +27,12 @@ const RPCS = [
 ];
 const LOG_URL =
   'https://raw.githubusercontent.com/XirGabby/sentinel-agent/main/logs/decisions.jsonl';
+// The raw CDN can serve a minutes-stale log to some edges; the API
+// contents endpoint does not. Unauthenticated API rate limit is 60/hr
+// per IP, so cache in-function for 60s and fall back raw -> snapshot.
+const LOG_API_URL =
+  'https://api.github.com/repos/XirGabby/sentinel-agent/contents/logs/decisions.jsonl';
+let logCache = { at: 0, text: '', source: 'unavailable' };
 
 const RULE_TEXT =
   'buy WETH when it dips 2% below its 24h TWAP, max 0.005 ETH per trade, at most 3 trades';
@@ -160,21 +166,31 @@ async function readMarket() {
 }
 
 async function readLog() {
+  if (Date.now() - logCache.at < 60_000 && logCache.text) return logCache;
   try {
-    // Cache-bust: raw.githubusercontent's CDN (and the function
-    // runtime's fetch cache) can serve a minutes-stale log otherwise.
-    const res = await fetch(`${LOG_URL}?t=${Date.now()}`, {
+    const res = await fetch(LOG_API_URL, {
+      headers: { accept: 'application/vnd.github.raw+json' },
       signal: AbortSignal.timeout(8000),
-      cache: 'no-store',
     });
-    if (!res.ok) throw new Error(`github raw ${res.status}`);
-    return { text: await res.text(), source: 'github' };
+    if (!res.ok) throw new Error(`github api ${res.status}`);
+    logCache = { at: Date.now(), text: await res.text(), source: 'github-api' };
+    return logCache;
   } catch {
     try {
-      const snapshot = path.join(__dirname, '..', 'decisions.snapshot.jsonl');
-      return { text: fs.readFileSync(snapshot, 'utf-8'), source: 'snapshot' };
+      const res = await fetch(`${LOG_URL}?t=${Date.now()}`, {
+        signal: AbortSignal.timeout(8000),
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(`github raw ${res.status}`);
+      logCache = { at: Date.now(), text: await res.text(), source: 'github-raw' };
+      return logCache;
     } catch {
-      return { text: '', source: 'unavailable' };
+      try {
+        const snapshot = path.join(__dirname, '..', 'decisions.snapshot.jsonl');
+        return { text: fs.readFileSync(snapshot, 'utf-8'), source: 'snapshot' };
+      } catch {
+        return { text: '', source: 'unavailable' };
+      }
     }
   }
 }
