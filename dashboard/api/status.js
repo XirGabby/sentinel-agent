@@ -161,7 +161,9 @@ async function readMarket() {
 
 async function readLog() {
   try {
-    const res = await fetch(LOG_URL, {
+    // Cache-bust: raw.githubusercontent's CDN (and the function
+    // runtime's fetch cache) can serve a minutes-stale log otherwise.
+    const res = await fetch(`${LOG_URL}?t=${Date.now()}`, {
       signal: AbortSignal.timeout(8000),
       cache: 'no-store',
     });
