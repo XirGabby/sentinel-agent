@@ -8,7 +8,7 @@ Sentinel takes a plain-English rule ("buy WETH when it dips 2% below its
 Uniswap v3 WETH/USDC pool live on-chain, and executes the swap via the
 Uniswap router inside guardrails (spend cap, slippage limit, token
 allowlist, kill switch). Every decision is logged with reasoning + tx hash
-on a live dashboard.
+on a live dashboard: **https://xirgabby-sentinel.vercel.app**
 
 **Sepolia testnet ONLY. Never mainnet, never real ETH, never real money.**
 
@@ -56,6 +56,33 @@ on a live dashboard.
   662.18 test USDC.** Rule status then: spot 47,330.97 vs TWAP
   47,780.07 (−93 bps, needs ≤ −200 bps) — no trigger yet.
 
+## Phase 4 (done 2026-12-05) — dashboard, demo mode, rejected action
+
+Submissions close Sun Dec 6, 12:00 ET (Dec 10 is the closing ceremony),
+so Dec 5 was the build/rehearsal day. The production rule still has not
+triggered naturally (deepest deviation −114 bps vs −200 needed across
+49+ hourly evaluations) — reported exactly as it stands.
+
+- **Dashboard live: https://xirgabby-sentinel.vercel.app** — rule, live
+  spot vs 24h TWAP with bps-to-trigger, guardrail status, and the full
+  decision log with Etherscan Sepolia links. Read-only: the API
+  (`dashboard/api/status.js`) does raw `eth_call`s against Sepolia and
+  reads the log from this repo; no keys anywhere near the client. The
+  ~47k pool price is labeled a testnet artifact; the rule is relative.
+- **Demo mode (`npm run demo`)** — same engine, same guardrails, tighter
+  threshold so the full loop fires live for the demo: "buy WETH when it
+  dips 0.3% below its 24h TWAP, max 0.001 ETH per trade, at most
+  1 trade". Every demo log entry is flagged `demo: true` and disclosed
+  on the dashboard; demo trades use their own counter (state is keyed
+  by rule text) and never touch the production rule's cap. First demo
+  run 2026-12-05: trigger at −44 bps, bought 0.00099948 WETH for
+  46.789931 test USDC (tx `0xad936f…d4bb7a`, block 12274528).
+- **Rejected-action segment (`npm run reject-demo`)** — two requests
+  that violate the guardrails (0.05 ETH single trade vs 0.005 cap;
+  LINK→WETH vs the WETH/USDC allowlist) run through the real
+  `checkTrade`, refused in code before any transaction, and logged as
+  refusals. Allowed + rejected, both on the record.
+
 ## Run
 
 ```bash
@@ -66,6 +93,8 @@ npm run agent -- --once             # one live evaluation cycle (trades only on 
 npm run agent -- --interval 60      # loop every 60s until killed (KILL file or Ctrl-C)
 npm run fund       # top up test USDC to the 650 USDC target (guarded, idempotent)
 npm run watch      # the hourly watch: one live evaluation cycle
+npm run demo       # DEMO MODE: labeled tighter-threshold run (real Sepolia swap)
+npm run reject-demo  # guardrails refuse over-cap + non-allowlisted requests
 npm run typecheck  # tsc --noEmit
 ```
 

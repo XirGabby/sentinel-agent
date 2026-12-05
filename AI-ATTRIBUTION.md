@@ -30,6 +30,17 @@ Ultron, an AI agent built on Muse Spark.
     (AI-assisted).
   - `src/log.ts` — decision-log writer (AI-assisted).
   - `scripts/run-with-key.py` — key-loading helper (AI-assisted).
+- **Dec 5 build day (AI-assisted, directed by Gabby):**
+  - `dashboard/index.html` + `dashboard/api/status.js` — live dashboard
+    (read-only Sepolia RPC + decision log from this repo), deployed to
+    https://xirgabby-sentinel.vercel.app.
+  - Demo mode in `src/agent.ts` (`--demo`): honestly labeled
+    tighter-threshold run; per-rule trade counters in `src/state.ts`
+    so demo trades never touch the production cap.
+  - `src/reject-demo.ts` — rejected-action segment: guardrail-violating
+    requests refused by the real `checkTrade` and logged.
+  - `scripts/push-via-api.py` — Git Data API push helper (the build VM
+    cannot `git push` directly); every push verifies tree SHAs match.
   - `README.md`, `docs/plan.md`, `docs/GOAL.md` — project docs and build
     plan (AI-assisted; the plan's direction and milestones were set with
     Gabby).
