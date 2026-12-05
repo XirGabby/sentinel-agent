@@ -9,6 +9,7 @@
     "fund": "python3 scripts/run-with-key.py tsx src/fund.ts",
     "watch": "python3 scripts/run-with-key.py npm run agent -- --once",
     "demo": "python3 scripts/run-with-key.py npm run agent -- --demo --once",
+    "reject-demo": "tsx src/reject-demo.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
