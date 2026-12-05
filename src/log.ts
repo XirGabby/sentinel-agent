@@ -12,6 +12,10 @@ import { dirname, join } from 'node:path';
 export interface DecisionEntry {
   ts: string;
   kind: 'evaluation' | 'trade' | 'refusal' | 'funding' | 'manual-test';
+  /** True for entries from the honestly-labeled demo mode (same engine
+   *  and guardrails, tighter threshold, disclosed on the dashboard).
+   *  Demo trades never count toward the production rule's cap. */
+  demo?: boolean;
   ruleText?: string;
   spotUsdcPerWeth?: string;
   twapUsdcPerWeth?: string;
