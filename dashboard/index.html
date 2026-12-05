@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel — plain-English rules, guarded on-chain action</title>
+<meta name="description" content="Sentinel is an AI market agent: give it a rule in plain English, it watches a Uniswap v3 pool on Sepolia and trades inside guardrails. Every decision logged.">
+<style>
+  :root {
+    --bg: #0b0f14; --card: #121922; --card2: #0e141d; --line: #1f2a38;
+    --text: #e6edf3; --muted: #8b9bb0; --accent: #2dd4bf; --warn: #f59e0b;
+    --bad: #f87171; --good: #34d399; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 48px; }
+  header h1 { margin: 0; font-size: 34px; letter-spacing: 4px; }
+  header h1 .dot { color: var(--accent); }
+  .tagline { color: var(--muted); margin: 6px 0 14px; font-size: 16px; }
+  .badges span { display: inline-block; border: 1px solid var(--line); border-radius: 999px;
+                 padding: 3px 10px; font-size: 12px; color: var(--muted); margin: 0 6px 6px 0; }
+  .badges .live { color: var(--good); border-color: #14532d; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 18px 20px; margin: 16px 0; }
+  .card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 2px; color: var(--muted);
+             text-transform: uppercase; font-weight: 600; }
+  .rule { font-size: 21px; line-height: 1.45; }
+  .rule b { color: var(--accent); }
+  .pill { display: inline-block; border-radius: 999px; padding: 4px 12px; font-size: 13px;
+          font-weight: 700; letter-spacing: 1px; margin-top: 12px; }
+  .pill.watch { background: #12312c; color: var(--accent); }
+  .pill.trig { background: #3b2f10; color: var(--warn); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .stat .label { color: var(--muted); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
+  .stat .value { font-family: var(--mono); font-size: 26px; margin-top: 4px; }
+  .stat .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .neg { color: var(--warn); } .pos { color: var(--good); }
+  .gauge { position: relative; height: 12px; background: var(--card2); border: 1px solid var(--line);
+           border-radius: 999px; margin: 18px 0 6px; }
+  .gauge .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px;
+                 background: linear-gradient(90deg, #134e4a, var(--accent)); }
+  .gauge .trigger-line { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--warn); }
+  .gauge-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px;
+                  font-family: var(--mono); }
+  .note { color: var(--muted); font-size: 13px; line-height: 1.55; }
+  .note b { color: var(--text); }
+  ul.guard { list-style: none; margin: 0; padding: 0; }
+  ul.guard li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 15px;
+                display: flex; justify-content: space-between; gap: 16px; }
+  ul.guard li:last-child { border-bottom: none; }
+  ul.guard .v { font-family: var(--mono); color: var(--accent); text-align: right; }
+  .counts { display: flex; flex-wrap: wrap; gap: 10px; }
+  .counts .c { background: var(--card2); border: 1px solid var(--line); border-radius: 10px;
+               padding: 10px 14px; min-width: 120px; }
+  .counts .c .n { font-family: var(--mono); font-size: 22px; }
+  .counts .c .l { color: var(--muted); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+  .demo-banner { border: 1px solid #713f12; background: #1c1508; border-radius: 14px;
+                 padding: 14px 18px; margin: 16px 0; font-size: 14px; line-height: 1.55; display: none; }
+  .demo-banner b { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-size: 12px; letter-spacing: 1.5px;
+       text-transform: uppercase; padding: 8px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.time { font-family: var(--mono); color: var(--muted); white-space: nowrap; font-size: 13px; }
+  td.dev { font-family: var(--mono); white-space: nowrap; }
+  .kind { display: inline-block; border-radius: 6px; padding: 2px 8px; font-size: 11px;
+          font-weight: 700; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+  .kind.evaluation { background: #1e293b; color: #94a3b8; }
+  .kind.trade { background: #12312c; color: var(--good); }
+  .kind.refusal { background: #3b1212; color: var(--bad); }
+  .kind.funding { background: #1e2a3b; color: #7dd3fc; }
+  .kind.manual-test { background: #2e1065; color: #c4b5fd; }
+  .kind.demo { background: #3b2f10; color: var(--warn); margin-left: 6px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .tx { font-family: var(--mono); font-size: 13px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 28px; line-height: 1.7; }
+  .err { color: var(--bad); }
+  @media (max-width: 640px) { td.time { white-space: normal; } .rule { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SENTINEL<span class="dot">.</span></h1>
+    <p class="tagline">Plain-English rules. Guarded on-chain action. Every decision on the record.</p>
+    <div class="badges">
+      <span class="live">● LIVE</span>
+      <span>Ethereum Sepolia testnet</span>
+      <span>Uniswap v3 WETH/USDC</span>
+      <span>ETHGlobal Agentic Markets</span>
+      <span>From Scratch track</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>The rule</h2>
+    <div class="rule" id="rule">Loading…</div>
+    <span class="pill watch" id="status-pill">WATCHING</span>
+    <p class="note" id="status-note"></p>
+  </section>
+
+  <section class="card">
+    <h2>Live market — Uniswap v3 WETH/USDC 0.05% pool, Sepolia</h2>
+    <div class="grid">
+      <div class="stat"><div class="label">Spot</div><div class="value" id="spot">—</div>
+        <div class="sub">USDC per WETH</div></div>
+      <div class="stat"><div class="label">24h TWAP (pool oracle)</div><div class="value" id="twap">—</div>
+        <div class="sub" id="twap-sub">USDC per WETH</div></div>
+      <div class="stat"><div class="label">Deviation</div><div class="value" id="dev">—</div>
+        <div class="sub" id="dev-sub">vs TWAP</div></div>
+      <div class="stat"><div class="label">Block</div><div class="value" id="block">—</div>
+        <div class="sub" id="updated">—</div></div>
+    </div>
+    <div class="gauge"><div class="fill" id="gauge-fill"></div><div class="trigger-line" id="gauge-trigger"></div></div>
+    <div class="gauge-labels"><span>+100 bps</span><span>0 (at TWAP)</span><span>−200 bps = TRIGGER</span><span>−300</span></div>
+    <p class="note"><b>Testnet pricing:</b> this Sepolia pool prices WETH around 47k USDC — a testnet
+    artifact, not a real-world ETH price. Sentinel's rule is <b>relative</b>: spot versus the pool's
+    own 24h TWAP, never an absolute level.</p>
+  </section>
+
+  <div class="demo-banner" id="demo-banner">
+    <b>DEMO MODE, labeled:</b> entries marked <span class="kind demo">DEMO</span> below were run with the
+    same engine and the same guardrails, but a tighter threshold, so the full loop
+    (rule → trigger → real Sepolia swap → log) can be shown live. The production rule above
+    (−2%) has been evaluating hourly since Dec 3 and is reported exactly as it stands.
+    Nothing is faked: every hash links to a real Sepolia transaction.
+  </div>
+
+  <section class="card">
+    <h2>Guardrails — checked in code before any transaction</h2>
+    <ul class="guard" id="guardrails"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Decision record</h2>
+    <div class="counts" id="counts"></div>
+    <p class="note" style="margin-top:12px">Append-only log, latest first. The first swap in the record is a
+    <b>manual executor test</b> (labeled as such — not a rule trigger). Refusals are guardrail
+    rejections logged before any transaction was built.</p>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Time (UTC)</th><th>Kind</th><th>Decision</th><th>Dev.</th><th>Tx</th></tr></thead>
+      <tbody id="log-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+    </table>
+    </div>
+  </section>
+
+  <footer>
+    Repo: <a href="https://github.com/XirGabby/sentinel-agent">github.com/XirGabby/sentinel-agent</a> ·
+    Pool: <a href="https://sepolia.etherscan.io/address/0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1">0x3289…aefF1</a> ·
+    Agent wallet: <a href="https://sepolia.etherscan.io/address/0x6Ff90F36913Cd898254C0BAAE4c15d1FE856a7C0">0x6Ff9…a7C0</a><br>
+    Sepolia testnet only — no mainnet, no real money. Built from scratch during ETHGlobal
+    Agentic Markets by Gabby (xirgabby), with AI assistance documented in the repo.
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+async function load() {
+  try {
+    const res = await fetch('/api/status', { cache: 'no-store' });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+    render(d);
+  } catch (err) {
+    $('status-note').innerHTML = '<span class="err">Status fetch failed: ' + esc(err.message) + ' — retrying…</span>';
+  }
+}
+
+function render(d) {
+  $('rule').innerHTML = '“buy <b>WETH</b> when it dips <b>2%</b> below its <b>24h TWAP</b>, ' +
+    'max <b>0.005 ETH</b> per trade, at most <b>3 trades</b>”';
+  const pill = $('status-pill');
+  if (d.triggered) {
+    pill.textContent = 'TRIGGERED';
+    pill.className = 'pill trig';
+    $('status-note').textContent = 'Spot is at or beyond the −200 bps threshold.';
+  } else {
+    pill.textContent = 'WATCHING — NO TRIGGER';
+    pill.className = 'pill watch';
+    $('status-note').textContent =
+      'Evaluating hourly since Dec 3. Spot is ' + Math.abs(d.deviationBps) +
+      ' bps below the 24h average; the rule needs 200. Honest answer so far: no trigger, no production trade.';
+  }
+  $('spot').textContent = fmt(d.spotUsdcPerWeth);
+  $('twap').textContent = d.twapUsdcPerWeth ? fmt(d.twapUsdcPerWeth) : '—';
+  $('twap-sub').textContent = 'USDC per WETH · oracle age ' + d.oracleAgeHours + 'h';
+  const dev = $('dev');
+  dev.textContent = (d.deviationBps > 0 ? '+' : '') + d.deviationBps + ' bps';
+  dev.className = 'value ' + (d.deviationBps < 0 ? 'neg' : 'pos');
+  $('dev-sub').textContent = d.bpsToTrigger + ' bps to trigger';
+  $('block').textContent = fmt(d.block);
+  $('updated').textContent = 'updated ' + new Date(d.fetchedAt).toISOString().slice(11, 19) + ' UTC · auto-refresh 30s';
+
+  // Gauge maps +100..-300 bps onto 0..100%.
+  const pct = (bps) => Math.min(100, Math.max(0, ((100 - bps) / 400) * 100));
+  $('gauge-fill').style.width = pct(d.deviationBps) + '%';
+  $('gauge-trigger').style.left = pct(-d.thresholdBps) + '%';
+
+  const g = d.guardrails;
+  $('guardrails').innerHTML = [
+    ['Per-trade cap', g.maxTradeEth + ' ETH max'],
+    ['Production trades used', g.productionTrades + ' / ' + g.maxTrades + ' (persists across runs)'],
+    ['Demo trades (labeled, separate count)', String(g.demoTrades)],
+    ['Token allowlist', g.allowlist.join(' · ') + ' only'],
+    ['Slippage floor', 'amountOutMinimum ≥ quote − ' + g.slippageBps + ' bps'],
+    ['Kill switch', g.killSwitch],
+    ['Chain', 'Sepolia 11155111 asserted before signing'],
+  ].map(([k, v]) => '<li><span>' + esc(k) + '</span><span class="v">' + esc(v) + '</span></li>').join('');
+
+  const c = d.counts;
+  $('counts').innerHTML = [
+    [c.evaluation, 'Evaluations'],
+    [c.trade, 'Trades'],
+    [c.refusal, 'Refusals'],
+    [c['manual-test'], 'Manual test'],
+    [c.funding, 'Funding'],
+  ].map(([n, l]) => '<div class="c"><div class="n">' + n + '</div><div class="l">' + l + '</div></div>').join('');
+
+  if (c.demo > 0) $('demo-banner').style.display = 'block';
+
+  $('log-body').innerHTML = d.entries.map((e) => {
+    const time = (e.ts || '').slice(0, 16).replace('T', ' ');
+    const kind = '<span class="kind ' + esc(e.kind) + '">' + esc(e.kind) + '</span>' +
+      (e.demo ? '<span class="kind demo">DEMO</span>' : '');
+    let decision = esc(e.reason);
+    if (e.kind === 'trade' || e.kind === 'manual-test') {
+      decision += '<br><span class="note">in ' + esc(e.amountIn) + ' → out ' +
+        esc(e.amountOutActual || e.amountOutQuoted || '') +
+        ' (quoted ' + esc(e.amountOutQuoted || '') + ')</span>';
+    }
+    const devCell = e.deviationBps !== undefined && e.deviationBps !== null
+      ? (e.deviationBps > 0 ? '+' : '') + e.deviationBps : '—';
+    const tx = e.txHash
+      ? '<a class="tx" href="https://sepolia.etherscan.io/tx/' + esc(e.txHash) + '">' +
+        esc(e.txHash.slice(0, 10)) + '…</a>'
+      : '—';
+    return '<tr><td class="time">' + esc(time) + '</td><td>' + kind + '</td><td>' +
+      decision + '</td><td class="dev">' + devCell + '</td><td>' + tx + '</td></tr>';
+  }).join('');
+}
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>
