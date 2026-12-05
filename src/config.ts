@@ -6,7 +6,7 @@
  * never real ETH, never real money.
  */
 export const RPC_URL = 'https://ethereum-sepolia-rpc.publicnode.com';
-export const RPC_FALLBACK_URL = 'https://eth.llamarpc.com';
+export const RPC_FALLBACK_URL = 'https://1rpc.io/sepolia';
 
 export const FACTORY = '0x0227628f3F023bb0B980b67D528571c95c6DaC1c' as const;
 export const SWAP_ROUTER_02 = '0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E' as const;
