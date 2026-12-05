@@ -9,6 +9,12 @@
  *   npm run agent -- --rule "buy WETH when it dips 2% below its 24h TWAP, max 0.005 ETH per trade, at most 3 trades" --once
  *   npm run agent -- --once --dry-run        # evaluate only, never send
  *   npm run agent -- --once --manual-test   # one tiny test swap (<=0.001 ETH), clearly logged as a manual test, not a rule trigger
+ *   npm run agent -- --demo --once          # DEMO MODE: same engine + guardrails, tighter
+ *                                           # threshold so the full loop fires live for the
+ *                                           # demo/video. Every log entry is flagged
+ *                                           # demo:true and disclosed on the dashboard.
+ *                                           # The production -2% rule is unchanged and its
+ *                                           # trade counter is never touched by demo runs.
  *   npm run agent -- --interval 60          # loop every 60s until killed (KILL file or Ctrl-C)
  *
  * The agent NEVER sends a transaction in --dry-run mode, and NEVER sends
@@ -31,8 +37,19 @@ function arg(name: string, fallback?: string): string | undefined {
 }
 const hasFlag = (name: string): boolean => process.argv.includes(name);
 
+/** Demo-mode rule: identical shape to production, tighter threshold and
+ *  smaller size so the full loop can fire live on camera. Disclosed in
+ *  every log entry (demo:true) and on the dashboard. */
+export const DEMO_RULE_TEXT =
+  'buy WETH when it dips 0.3% below its 24h TWAP, max 0.001 ETH per trade, at most 1 trade';
+
 async function main(): Promise<void> {
-  const ruleText = arg('--rule', DEFAULT_RULE_TEXT)!;
+  const demo = hasFlag('--demo');
+  const manualTest = hasFlag('--manual-test');
+  if (demo && manualTest) {
+    throw new Error('--demo and --manual-test are mutually exclusive');
+  }
+  const ruleText = arg('--rule', demo ? DEMO_RULE_TEXT : DEFAULT_RULE_TEXT)!;
   const rule = parseRule(ruleText);
   // The trade cap survives across runs: reload the persisted count.
   // (Manual-test swaps never counted — see runTrade.)
@@ -42,7 +59,6 @@ async function main(): Promise<void> {
     console.log(`Resumed: rule already executed ${persisted.tradesExecuted}/${rule.maxTrades} trades`);
   }
   const dryRun = hasFlag('--dry-run');
-  const manualTest = hasFlag('--manual-test');
   const once = hasFlag('--once');
   // Guard against garbage --interval values (NaN would spin the loop
   // with no delay); clamp to at least 5s between cycles.
@@ -57,7 +73,9 @@ async function main(): Promise<void> {
   const sessionPrices: bigint[] = [];
 
   console.log(`Sentinel agent — rule: "${rule.text}"`);
-  console.log(`Mode: ${dryRun ? 'DRY-RUN (no sends)' : manualTest ? 'MANUAL-TEST (one tiny swap)' : 'LIVE'} | wallet ${AGENT_ADDRESS}`);
+  console.log(
+    `Mode: ${dryRun ? 'DRY-RUN (no sends)' : manualTest ? 'MANUAL-TEST (one tiny swap)' : demo ? 'DEMO (labeled, tighter threshold, real Sepolia swap)' : 'LIVE'} | wallet ${AGENT_ADDRESS}`,
+  );
 
   // eslint-disable-next-line no-constant-condition
   while (true) {
@@ -78,18 +96,19 @@ async function main(): Promise<void> {
       );
       logDecision({
         kind: 'evaluation',
+        ...(demo ? { demo: true } : {}),
         ruleText: rule.text,
         spotUsdcPerWeth: price.display,
         twapUsdcPerWeth: twap.display,
         twapSource: twap.source,
         deviationBps: ev.deviationBps,
-        reason: ev.reason,
+        reason: demo ? `DEMO MODE evaluation: ${ev.reason}` : ev.reason,
         blockNumber: price.block.toString(),
       });
 
       const shouldTrade = ev.triggered || manualTest;
       if (shouldTrade && !dryRun) {
-        await runTrade(publicClient, rule, price, twap, ev, manualTest);
+        await runTrade(publicClient, rule, price, twap, ev, manualTest, demo);
         if (manualTest || once) break;
       } else if (shouldTrade && dryRun) {
         console.log('[dry-run] rule triggered but dry-run is on — no swap sent.');
@@ -102,7 +121,12 @@ async function main(): Promise<void> {
       // exits nonzero so the caller (cron) can see the failure.
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[cycle-error] ${msg}`);
-      logDecision({ kind: 'refusal', ruleText: rule.text, reason: `watch cycle failed: ${msg}` });
+      logDecision({
+        kind: 'refusal',
+        ...(demo ? { demo: true } : {}),
+        ruleText: rule.text,
+        reason: `watch cycle failed: ${msg}`,
+      });
       if (once) {
         process.exitCode = 1;
         break;
@@ -122,6 +146,7 @@ async function runTrade(
   twap: Awaited<ReturnType<typeof getTwap24h>>,
   ev: Evaluation,
   manualTest: boolean,
+  demo: boolean,
 ): Promise<void> {
   // Trade size: the rule's max, or the manual-test size (0.001 ETH),
   // whichever is smaller. Buy = spend USDC to get WETH; sell = spend
@@ -142,7 +167,7 @@ async function runTrade(
     if (usdcBalance < amountIn) {
       const reason = `cannot trade: USDC balance ${formatUnits(usdcBalance, 6)} < needed ${formatUnits(amountIn, 6)} — fund via npm run fund`;
       console.log(reason);
-      logDecision({ kind: 'refusal', ruleText: rule.text, reason });
+      logDecision({ kind: 'refusal', ...(demo ? { demo: true } : {}), ruleText: rule.text, reason });
       return;
     }
   } else {
@@ -151,7 +176,7 @@ async function runTrade(
     if (wethBalance < amountIn) {
       const reason = `cannot trade: WETH balance ${formatEther(wethBalance)} < needed ${formatEther(amountIn)} — fund via npm run fund`;
       console.log(reason);
-      logDecision({ kind: 'refusal', ruleText: rule.text, reason });
+      logDecision({ kind: 'refusal', ...(demo ? { demo: true } : {}), ruleText: rule.text, reason });
       return;
     }
   }
@@ -169,7 +194,7 @@ async function runTrade(
   const check = checkTrade(req);
   if (!check.ok) {
     console.log(check.reason);
-    logDecision({ kind: 'refusal', ruleText: rule.text, reason: check.reason });
+    logDecision({ kind: 'refusal', ...(demo ? { demo: true } : {}), ruleText: rule.text, reason: check.reason });
     return;
   }
   const balanceBefore = await tokenBalance(publicClient, tokenOut);
@@ -177,6 +202,8 @@ async function runTrade(
   const result = await executeSwap(publicClient, walletClient, req);
   // Only genuine rule-triggered trades count toward the cap — a
   // manual-test swap is an executor check, not a rule execution.
+  // Demo trades increment only the demo rule's own counter (state is
+  // keyed by rule text), never the production rule's.
   if (!manualTest) {
     rule.tradesExecuted += 1;
     saveState({ ruleText: rule.text, tradesExecuted: rule.tradesExecuted });
@@ -191,6 +218,7 @@ async function runTrade(
   );
   logDecision({
     kind: manualTest ? 'manual-test' : 'trade',
+    ...(demo ? { demo: true } : {}),
     ruleText: rule.text,
     spotUsdcPerWeth: price.display,
     twapUsdcPerWeth: twap.display,
@@ -198,7 +226,9 @@ async function runTrade(
     deviationBps: ev.deviationBps,
     reason: manualTest
       ? `MANUAL TEST swap (not a rule trigger): ${action} to verify the executor end-to-end`
-      : `rule triggered — ${action}`,
+      : demo
+        ? `DEMO MODE (labeled, tighter threshold): rule triggered — ${action}`
+        : `rule triggered — ${action}`,
     tokenIn,
     tokenOut,
     amountIn: isBuy ? formatUnits(amountIn, 6) : formatEther(amountIn),
