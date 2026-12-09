@@ -3,156 +3,210 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sentinel — plain-English rules, guarded on-chain action</title>
-<meta name="description" content="Sentinel is an AI market agent: give it a rule in plain English, it watches a Uniswap v3 pool on Sepolia and trades inside guardrails. Every decision logged.">
+<title>Sentinel — a rule in plain English, guarded on-chain</title>
+<meta name="description" content="Sentinel watches a Uniswap v3 pool on Sepolia and trades inside hard guardrails. Every decision on the record.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,560;9..144,640&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --bg: #0b0f14; --card: #121922; --card2: #0e141d; --line: #1f2a38;
-    --text: #e6edf3; --muted: #8b9bb0; --accent: #2dd4bf; --warn: #f59e0b;
-    --bad: #f87171; --good: #34d399; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Editorial ledger. Paper, ink, one accent. Decisions before decoration:
+     archetype high-contrast editorial; Fraunces display / Plex Sans text /
+     Plex Mono tabular figures; accent #B3401E used only for trigger + trades. */
+  :root{
+    --paper:#F6F2EA; --paper2:#EFE9DC; --ink:#171512; --muted:#6E6759;
+    --faint:#9A927F; --line:#DAD2BF; --accent:#B3401E; --ok:#3E6B4F;
+    --serif:"Fraunces",Georgia,serif;
+    --sans:"IBM Plex Sans",-apple-system,"Segoe UI",sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 48px; }
-  header h1 { margin: 0; font-size: 34px; letter-spacing: 4px; }
-  header h1 .dot { color: var(--accent); }
-  .tagline { color: var(--muted); margin: 6px 0 14px; font-size: 16px; }
-  .badges span { display: inline-block; border: 1px solid var(--line); border-radius: 999px;
-                 padding: 3px 10px; font-size: 12px; color: var(--muted); margin: 0 6px 6px 0; }
-  .badges .live { color: var(--good); border-color: #14532d; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-          padding: 18px 20px; margin: 16px 0; }
-  .card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 2px; color: var(--muted);
-             text-transform: uppercase; font-weight: 600; }
-  .rule { font-size: 21px; line-height: 1.45; }
-  .rule b { color: var(--accent); }
-  .pill { display: inline-block; border-radius: 999px; padding: 4px 12px; font-size: 13px;
-          font-weight: 700; letter-spacing: 1px; margin-top: 12px; }
-  .pill.watch { background: #12312c; color: var(--accent); }
-  .pill.trig { background: #3b2f10; color: var(--warn); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-  .stat .label { color: var(--muted); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
-  .stat .value { font-family: var(--mono); font-size: 26px; margin-top: 4px; }
-  .stat .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  .neg { color: var(--warn); } .pos { color: var(--good); }
-  .gauge { position: relative; height: 12px; background: var(--card2); border: 1px solid var(--line);
-           border-radius: 999px; margin: 18px 0 6px; }
-  .gauge .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px;
-                 background: linear-gradient(90deg, #134e4a, var(--accent)); }
-  .gauge .trigger-line { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--warn); }
-  .gauge-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px;
-                  font-family: var(--mono); }
-  .note { color: var(--muted); font-size: 13px; line-height: 1.55; }
-  .note b { color: var(--text); }
-  ul.guard { list-style: none; margin: 0; padding: 0; }
-  ul.guard li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 15px;
-                display: flex; justify-content: space-between; gap: 16px; }
-  ul.guard li:last-child { border-bottom: none; }
-  ul.guard .v { font-family: var(--mono); color: var(--accent); text-align: right; }
-  .counts { display: flex; flex-wrap: wrap; gap: 10px; }
-  .counts .c { background: var(--card2); border: 1px solid var(--line); border-radius: 10px;
-               padding: 10px 14px; min-width: 120px; }
-  .counts .c .n { font-family: var(--mono); font-size: 22px; }
-  .counts .c .l { color: var(--muted); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
-  .demo-banner { border: 1px solid #713f12; background: #1c1508; border-radius: 14px;
-                 padding: 14px 18px; margin: 16px 0; font-size: 14px; line-height: 1.55; display: none; }
-  .demo-banner b { color: var(--warn); }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; color: var(--muted); font-size: 12px; letter-spacing: 1.5px;
-       text-transform: uppercase; padding: 8px 8px; border-bottom: 1px solid var(--line); }
-  td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.time { font-family: var(--mono); color: var(--muted); white-space: nowrap; font-size: 13px; }
-  td.dev { font-family: var(--mono); white-space: nowrap; }
-  .kind { display: inline-block; border-radius: 6px; padding: 2px 8px; font-size: 11px;
-          font-weight: 700; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
-  .kind.evaluation { background: #1e293b; color: #94a3b8; }
-  .kind.trade { background: #12312c; color: var(--good); }
-  .kind.refusal { background: #3b1212; color: var(--bad); }
-  .kind.funding { background: #1e2a3b; color: #7dd3fc; }
-  .kind.manual-test { background: #2e1065; color: #c4b5fd; }
-  .kind.demo { background: #3b2f10; color: var(--warn); margin-left: 6px; }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .tx { font-family: var(--mono); font-size: 13px; }
-  footer { color: var(--muted); font-size: 13px; margin-top: 28px; line-height: 1.7; }
-  .err { color: var(--bad); }
-  @media (max-width: 640px) { td.time { white-space: normal; } .rule { font-size: 18px; } }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+       font-size:16px;line-height:1.55;font-variant-numeric:tabular-nums}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
+  a{color:inherit;text-decoration:underline;text-decoration-color:var(--line);
+    text-underline-offset:3px;transition:text-decoration-color .2s}
+  a:hover{text-decoration-color:var(--accent)}
+  ::selection{background:var(--ink);color:var(--paper)}
+
+  /* Masthead */
+  .masthead{border-bottom:3px double var(--ink);padding:28px 0 16px;
+            display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+  .wordmark{font-family:var(--serif);font-weight:640;font-size:clamp(2.4rem,6vw,4rem);
+            letter-spacing:-.02em;line-height:.95;margin:0}
+  .wordmark i{font-style:normal;color:var(--accent)}
+  .dateline{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right;line-height:1.7}
+  .dateline b{color:var(--ink);font-weight:500}
+  .standfirst{font-family:var(--serif);font-size:clamp(1.15rem,2.4vw,1.5rem);line-height:1.35;
+              font-weight:400;max-width:34em;margin:28px 0 0;text-wrap:balance}
+  .standfirst em{font-style:italic}
+
+  /* Hero: the one question — where is spot against the rule? */
+  .hero{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:48px;
+        padding:48px 0 40px;border-bottom:1px solid var(--line)}
+  .hero-label{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .deviation{font-family:var(--serif);font-weight:560;letter-spacing:-.03em;line-height:.9;
+             font-size:clamp(5rem,14vw,10.5rem);margin:8px 0 4px}
+  .deviation small{font-size:.28em;letter-spacing:0;color:var(--muted);font-weight:400}
+  .verdict{font-size:17px;max-width:32em;margin:16px 0 0}
+  .verdict b{font-weight:600}
+  .rule{border-left:2px solid var(--ink);padding-left:20px;align-self:start}
+  .rule q{font-family:var(--serif);font-size:clamp(1.3rem,2.6vw,1.7rem);line-height:1.3;
+          font-weight:560;quotes:"“" "”";display:block;text-wrap:balance}
+  .rule p{color:var(--muted);font-size:14px;margin:14px 0 0;max-width:30em}
+  .tally{display:flex;gap:32px;margin-top:24px}
+  .tally div span{display:block;font-family:var(--mono);font-size:28px;font-weight:500;line-height:1.1}
+  .tally div label{font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+
+  /* Ledger rows, not cards */
+  .ledger{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+  .ledger div{padding:20px 20px 20px 0}
+  .ledger div+div{border-left:1px solid var(--line);padding-left:20px}
+  .ledger label{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .ledger .v{font-family:var(--mono);font-size:clamp(1.3rem,2.6vw,1.8rem);font-weight:500;margin-top:4px}
+  .ledger .s{font-size:13px;color:var(--muted);margin-top:2px}
+
+  section{padding:48px 0 8px}
+  h2{font-family:var(--serif);font-weight:640;font-size:clamp(1.6rem,3.4vw,2.2rem);
+     letter-spacing:-.015em;margin:0 0 8px}
+  .section-note{color:var(--muted);max-width:44em;margin:0 0 24px;font-size:15px}
+  .section-note b{color:var(--ink);font-weight:600}
+
+  /* Chart */
+  .chart-wrap{border-top:1px solid var(--ink);padding-top:16px}
+  svg.chart{width:100%;height:auto;display:block}
+  .chart-legend{display:flex;gap:28px;flex-wrap:wrap;font-family:var(--mono);
+                font-size:12px;color:var(--muted);margin-top:10px}
+  .chart-legend i{display:inline-block;width:18px;height:2px;vertical-align:middle;margin-right:8px}
+
+  /* Guardrails ledger */
+  .guard{display:grid;grid-template-columns:1fr 1fr;column-gap:64px;margin:0;padding:0;list-style:none}
+  .guard li{display:flex;justify-content:space-between;gap:24px;padding:12px 0;
+            border-bottom:1px solid var(--line);font-size:15px}
+  .guard li span:last-child{font-family:var(--mono);font-size:14px;text-align:right}
+
+  /* Decision record */
+  .counts{font-family:var(--mono);font-size:13px;color:var(--muted);margin:0 0 20px}
+  .counts b{color:var(--ink);font-weight:500}
+  .table-scroll{overflow-x:auto;border-top:1px solid var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:14px;min-width:720px}
+  th{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+     text-align:left;padding:12px 12px 10px 0;border-bottom:1px solid var(--line)}
+  th.r,td.r{text-align:right;padding-right:0}
+  td{padding:11px 12px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody tr{transition:background .15s}
+  tbody tr:hover{background:var(--paper2)}
+  td.time,td.dev,td.tx{font-family:var(--mono);font-size:13px;white-space:nowrap}
+  td.time{color:var(--muted)}
+  td .sub{color:var(--muted);font-size:13px}
+  .kind{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
+  .kind.trade{color:var(--accent)}
+  .kind.refusal{color:var(--muted)}
+  .kind.demo,.kind.manual-test{color:var(--faint)}
+  .err{color:var(--accent)}
+
+  footer{border-top:3px double var(--ink);margin-top:64px;padding-top:20px;
+         display:flex;justify-content:space-between;gap:32px;flex-wrap:wrap;
+         font-size:13px;color:var(--muted);line-height:1.8}
+  footer .mono{font-family:var(--mono);font-size:12px}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  @media (max-width:820px){
+    .hero{grid-template-columns:1fr;gap:32px;padding:36px 0 32px}
+    .ledger{grid-template-columns:1fr 1fr}
+    .ledger div:nth-child(3){border-left:none;padding-left:0}
+    .guard{grid-template-columns:1fr}
+    .dateline{text-align:left}
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>SENTINEL<span class="dot">.</span></h1>
-    <p class="tagline">Plain-English rules. Guarded on-chain action. Every decision on the record.</p>
-    <div class="badges">
-      <span class="live">● LIVE</span>
-      <span>Ethereum Sepolia testnet</span>
-      <span>Uniswap v3 WETH/USDC</span>
-      <span>ETHGlobal Agentic Markets</span>
-      <span>From Scratch track</span>
+  <header class="masthead">
+    <h1 class="wordmark">Sentinel<i>.</i></h1>
+    <div class="dateline">
+      <b>Ethereum Sepolia</b> · Uniswap v3 WETH/USDC 0.05%<br>
+      ETHGlobal Agentic Markets · block <span id="block">—</span><br>
+      <span id="updated">fetching live status…</span>
     </div>
   </header>
 
-  <section class="card">
-    <h2>The rule</h2>
-    <div class="rule" id="rule">Loading…</div>
-    <span class="pill watch" id="status-pill">WATCHING</span>
-    <p class="note" id="status-note"></p>
-  </section>
+  <p class="standfirst">A trading rule written in plain English, executed on-chain
+  inside hard guardrails — and <em>every decision, including the refusals, on the record.</em></p>
 
-  <section class="card">
-    <h2>Live market — Uniswap v3 WETH/USDC 0.05% pool, Sepolia</h2>
-    <div class="grid">
-      <div class="stat"><div class="label">Spot</div><div class="value" id="spot">—</div>
-        <div class="sub">USDC per WETH</div></div>
-      <div class="stat"><div class="label">24h TWAP (pool oracle)</div><div class="value" id="twap">—</div>
-        <div class="sub" id="twap-sub">USDC per WETH</div></div>
-      <div class="stat"><div class="label">Deviation</div><div class="value" id="dev">—</div>
-        <div class="sub" id="dev-sub">vs TWAP</div></div>
-      <div class="stat"><div class="label">Block</div><div class="value" id="block">—</div>
-        <div class="sub" id="updated">—</div></div>
+  <div class="hero">
+    <div>
+      <div class="hero-label">Spot vs 24h TWAP, right now</div>
+      <div class="deviation" id="deviation">—</div>
+      <p class="verdict" id="verdict">Reading the pool…</p>
     </div>
-    <div class="gauge"><div class="fill" id="gauge-fill"></div><div class="trigger-line" id="gauge-trigger"></div></div>
-    <div class="gauge-labels"><span>+100 bps</span><span>0 (at TWAP)</span><span>−200 bps = TRIGGER</span><span>−300</span></div>
-    <p class="note"><b>Testnet pricing:</b> this Sepolia pool prices WETH around 47k USDC — a testnet
-    artifact, not a real-world ETH price. Sentinel's rule is <b>relative</b>: spot versus the pool's
-    own 24h TWAP, never an absolute level.</p>
-  </section>
-
-  <div class="demo-banner" id="demo-banner">
-    <b>DEMO MODE, labeled:</b> entries marked <span class="kind demo">DEMO</span> below were run with the
-    same engine and the same guardrails, but a tighter threshold, so the full loop
-    (rule → trigger → real Sepolia swap → log) can be shown live. The production rule above
-    (−2%) has been evaluating hourly since Dec 3 and is reported exactly as it stands.
-    Nothing is faked: every hash links to a real Sepolia transaction.
+    <div class="rule">
+      <q>buy WETH when it dips 2% below its 24h TWAP, max 0.005 ETH per trade, at most 3 trades</q>
+      <p>The production rule, verbatim. Sentinel evaluated it hourly from Dec 3;
+      the watch was switched off on Dec 9 with the record below complete.</p>
+      <div class="tally">
+        <div><span id="prod-trades">–/3</span><label>Production trades</label></div>
+        <div><span id="demo-trades">–/1</span><label>Demo trade, labeled</label></div>
+        <div><span id="evals">—</span><label>Evaluations logged</label></div>
+      </div>
+    </div>
   </div>
 
-  <section class="card">
-    <h2>Guardrails — checked in code before any transaction</h2>
+  <div class="ledger">
+    <div><label>Spot</label><div class="v" id="spot">—</div><div class="s">test USDC per WETH</div></div>
+    <div><label>24h TWAP</label><div class="v" id="twap">—</div><div class="s" id="twap-sub">pool oracle</div></div>
+    <div><label>Trigger</label><div class="v">−200 bps</div><div class="s" id="trigger-sub">2% below TWAP</div></div>
+    <div><label>Distance</label><div class="v" id="distance">—</div><div class="s" id="distance-sub">to trigger</div></div>
+  </div>
+
+  <section>
+    <h2>The deviation, over the whole run</h2>
+    <p class="section-note">Every hourly evaluation since Dec 3, plotted against the
+    −200&nbsp;bps trigger. The two production trades fired on Dec 9 when the pool sat
+    more than 800&nbsp;bps under its own average. <b>Testnet pricing:</b> this Sepolia pool
+    prices WETH in the tens of thousands of test USDC — an artifact, not a real ETH price.
+    The rule is relative: spot against the pool's own TWAP, never an absolute level.</p>
+    <div class="chart-wrap">
+      <svg class="chart" id="chart" viewBox="0 0 1040 340" role="img"
+           aria-label="Line chart of deviation in basis points over time, with trigger line at minus 200"></svg>
+      <div class="chart-legend">
+        <span><i style="background:var(--ink)"></i>deviation (bps)</span>
+        <span><i style="background:var(--accent)"></i>trigger −200</span>
+        <span>● production trade</span><span>○ demo trade</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Guardrails</h2>
+    <p class="section-note">Checked in code before any transaction is built.
+    A refusal is logged, not silently skipped — the record shows them.</p>
     <ul class="guard" id="guardrails"></ul>
   </section>
 
-  <section class="card">
+  <section>
     <h2>Decision record</h2>
-    <div class="counts" id="counts"></div>
-    <p class="note" style="margin-top:12px">Append-only log, latest first. The first swap in the record is a
-    <b>manual executor test</b> (labeled as such — not a rule trigger). Refusals are guardrail
-    rejections logged before any transaction was built.</p>
-    <div style="overflow-x:auto">
-    <table>
-      <thead><tr><th>Time (UTC)</th><th>Kind</th><th>Decision</th><th>Dev.</th><th>Tx</th></tr></thead>
-      <tbody id="log-body"><tr><td colspan="5">Loading…</td></tr></tbody>
-    </table>
+    <p class="section-note">Append-only log, latest first. The first swap in the record is a
+    <b>manual executor test</b>, labeled as such — not a rule trigger. The demo trade used the
+    same engine and guardrails with a tighter threshold so the full loop could be shown live;
+    it is counted separately and marked in the log. Every hash links to a real Sepolia transaction.</p>
+    <p class="counts" id="counts"></p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Time (UTC)</th><th>Kind</th><th>Decision</th><th class="r">Dev. bps</th><th class="r">Tx</th></tr></thead>
+        <tbody id="log-body"><tr><td colspan="5">Loading the record…</td></tr></tbody>
+      </table>
     </div>
   </section>
 
   <footer>
-    Repo: <a href="https://github.com/XirGabby/sentinel-agent">github.com/XirGabby/sentinel-agent</a> ·
-    Pool: <a href="https://sepolia.etherscan.io/address/0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1">0x3289…aefF1</a> ·
-    Agent wallet: <a href="https://sepolia.etherscan.io/address/0x6Ff90F36913Cd898254C0BAAE4c15d1FE856a7C0">0x6Ff9…a7C0</a><br>
-    Sepolia testnet only — no mainnet, no real money. Built from scratch during ETHGlobal
-    Agentic Markets by Gabby (xirgabby), with AI assistance documented in the repo.
+    <div>Sepolia testnet only — no mainnet, no real money.<br>
+    Built from scratch during ETHGlobal Agentic Markets by Gabby (xirgabby),
+    AI assistance documented in the repo.</div>
+    <div class="mono">
+      <a href="https://github.com/XirGabby/sentinel-agent">github.com/XirGabby/sentinel-agent</a><br>
+      pool <a href="https://sepolia.etherscan.io/address/0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1">0x3289…aefF1</a> ·
+      agent <a href="https://sepolia.etherscan.io/address/0x6Ff90F36913Cd898254C0BAAE4c15d1FE856a7C0">0x6Ff9…a7C0</a>
+    </div>
   </footer>
 </div>
 
@@ -161,6 +215,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
 
 async function load() {
   try {
@@ -169,81 +224,110 @@ async function load() {
     if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
     render(d);
   } catch (err) {
-    $('status-note').innerHTML = '<span class="err">Status fetch failed: ' + esc(err.message) + ' — retrying…</span>';
+    $('verdict').innerHTML = '<span class="err">Status fetch failed: ' + esc(err.message) + ' — retrying.</span>';
   }
 }
 
 function render(d) {
-  $('rule').innerHTML = '“buy <b>WETH</b> when it dips <b>2%</b> below its <b>24h TWAP</b>, ' +
-    'max <b>0.005 ETH</b> per trade, at most <b>3 trades</b>”';
-  const pill = $('status-pill');
-  if (d.triggered) {
-    pill.textContent = 'TRIGGERED';
-    pill.className = 'pill trig';
-    $('status-note').textContent = 'Spot is at or beyond the −200 bps threshold.';
-  } else {
-    pill.textContent = 'WATCHING — NO TRIGGER';
-    pill.className = 'pill watch';
-    $('status-note').textContent =
-      'Evaluating hourly since Dec 3. Spot is ' + Math.abs(d.deviationBps) +
-      ' bps below the 24h average; the rule needs 200. Honest answer so far: no trigger, no production trade.';
-  }
+  const dev = d.deviationBps;
+  $('deviation').innerHTML = dev === null ? '—'
+    : signed(dev) + '<small> bps</small>';
+  $('block').textContent = fmt(d.block);
+  $('updated').textContent = 'updated ' + new Date(d.fetchedAt).toISOString().slice(11, 19) + ' UTC · refreshes 30s';
   $('spot').textContent = fmt(d.spotUsdcPerWeth);
   $('twap').textContent = d.twapUsdcPerWeth ? fmt(d.twapUsdcPerWeth) : '—';
-  $('twap-sub').textContent = 'USDC per WETH · oracle age ' + d.oracleAgeHours + 'h';
-  const dev = $('dev');
-  dev.textContent = (d.deviationBps > 0 ? '+' : '') + d.deviationBps + ' bps';
-  dev.className = 'value ' + (d.deviationBps < 0 ? 'neg' : 'pos');
-  $('dev-sub').textContent = d.bpsToTrigger + ' bps to trigger';
-  $('block').textContent = fmt(d.block);
-  $('updated').textContent = 'updated ' + new Date(d.fetchedAt).toISOString().slice(11, 19) + ' UTC · auto-refresh 30s';
-
-  // Gauge maps +100..-300 bps onto 0..100%.
-  const pct = (bps) => Math.min(100, Math.max(0, ((100 - bps) / 400) * 100));
-  $('gauge-fill').style.width = pct(d.deviationBps) + '%';
-  $('gauge-trigger').style.left = pct(-d.thresholdBps) + '%';
+  $('twap-sub').textContent = 'test USDC per WETH · oracle age ' + d.oracleAgeHours + 'h';
+  $('distance').textContent = d.bpsToTrigger === null ? '—' : signed(d.bpsToTrigger) + ' bps';
+  $('distance-sub').textContent = d.triggered ? 'past the trigger' : 'still to fall';
 
   const g = d.guardrails;
+  $('prod-trades').textContent = g.productionTrades + '/' + g.maxTrades;
+  $('demo-trades').textContent = g.demoTrades + '/1';
+  $('evals').textContent = d.counts.evaluation;
+
+  const latestRefusal = d.entries.find((e) => e.kind === 'refusal');
+  if (d.triggered) {
+    $('verdict').innerHTML = '<b>Below the trigger.</b> Spot is ' + Math.abs(dev) +
+      ' bps under the 24h average, past the 200 the rule needs. ' +
+      g.productionTrades + ' of ' + g.maxTrades + ' production trades have fired' +
+      (latestRefusal && /USDC balance/.test(latestRefusal.reason)
+        ? '; the next was refused by the guardrails — test-USDC balance below the trade size, logged in the record.'
+        : '.');
+  } else {
+    $('verdict').innerHTML = '<b>Watching, no trigger.</b> Spot is ' + Math.abs(dev) +
+      ' bps ' + (dev < 0 ? 'below' : 'above') + ' the 24h average; the rule needs 200 below. ' +
+      g.productionTrades + ' of ' + g.maxTrades + ' production trades have fired so far.';
+  }
+
   $('guardrails').innerHTML = [
-    ['Per-trade cap', g.maxTradeEth + ' ETH max'],
-    ['Production trades used', g.productionTrades + ' / ' + g.maxTrades + ' (persists across runs)'],
-    ['Demo trades (labeled, separate count)', String(g.demoTrades)],
+    ['Per-trade cap', g.maxTradeEth + ' ETH'],
+    ['Production trades used', g.productionTrades + ' / ' + g.maxTrades],
+    ['Demo trades, separate count', String(g.demoTrades)],
     ['Token allowlist', g.allowlist.join(' · ') + ' only'],
-    ['Slippage floor', 'amountOutMinimum ≥ quote − ' + g.slippageBps + ' bps'],
-    ['Kill switch', g.killSwitch],
-    ['Chain', 'Sepolia 11155111 asserted before signing'],
-  ].map(([k, v]) => '<li><span>' + esc(k) + '</span><span class="v">' + esc(v) + '</span></li>').join('');
+    ['Slippage floor', 'out ≥ quote − ' + g.slippageBps + ' bps'],
+    ['Kill switch', 'KILL file halts the agent'],
+    ['Chain asserted', 'Sepolia 11155111'],
+    ['Signing', 'only after every check passes'],
+  ].map(([k, v]) => '<li><span>' + esc(k) + '</span><span>' + esc(v) + '</span></li>').join('');
 
   const c = d.counts;
-  $('counts').innerHTML = [
-    [c.evaluation, 'Evaluations'],
-    [c.trade, 'Trades'],
-    [c.refusal, 'Refusals'],
-    [c['manual-test'], 'Manual test'],
-    [c.funding, 'Funding'],
-  ].map(([n, l]) => '<div class="c"><div class="n">' + n + '</div><div class="l">' + l + '</div></div>').join('');
+  $('counts').innerHTML =
+    '<b>' + c.evaluation + '</b> evaluations · <b>' + c.trade + '</b> trades · <b>' +
+    c.refusal + '</b> refusals · <b>' + c['manual-test'] + '</b> manual test · <b>' +
+    c.funding + '</b> funding';
 
-  if (c.demo > 0) $('demo-banner').style.display = 'block';
+  drawChart(d.series || [], d.thresholdBps);
 
   $('log-body').innerHTML = d.entries.map((e) => {
     const time = (e.ts || '').slice(0, 16).replace('T', ' ');
-    const kind = '<span class="kind ' + esc(e.kind) + '">' + esc(e.kind) + '</span>' +
-      (e.demo ? '<span class="kind demo">DEMO</span>' : '');
+    const kind = '<span class="kind ' + esc(e.kind) + '">' + esc(e.kind.replace('-', ' ')) + '</span>' +
+      (e.demo ? ' <span class="kind demo">· demo</span>' : '');
     let decision = esc(e.reason);
     if (e.kind === 'trade' || e.kind === 'manual-test') {
-      decision += '<br><span class="note">in ' + esc(e.amountIn) + ' → out ' +
+      decision += '<br><span class="sub">in ' + esc(e.amountIn) + ' → out ' +
         esc(e.amountOutActual || e.amountOutQuoted || '') +
         ' (quoted ' + esc(e.amountOutQuoted || '') + ')</span>';
     }
-    const devCell = e.deviationBps !== undefined && e.deviationBps !== null
-      ? (e.deviationBps > 0 ? '+' : '') + e.deviationBps : '—';
+    const devCell = e.deviationBps !== undefined && e.deviationBps !== null ? signed(e.deviationBps) : '—';
     const tx = e.txHash
-      ? '<a class="tx" href="https://sepolia.etherscan.io/tx/' + esc(e.txHash) + '">' +
-        esc(e.txHash.slice(0, 10)) + '…</a>'
+      ? '<a href="https://sepolia.etherscan.io/tx/' + esc(e.txHash) + '">' + esc(e.txHash.slice(0, 10)) + '…</a>'
       : '—';
     return '<tr><td class="time">' + esc(time) + '</td><td>' + kind + '</td><td>' +
-      decision + '</td><td class="dev">' + devCell + '</td><td>' + tx + '</td></tr>';
+      decision + '</td><td class="dev r">' + devCell + '</td><td class="tx r">' + tx + '</td></tr>';
   }).join('');
+}
+
+function drawChart(series, thresholdBps) {
+  const svg = $('chart');
+  if (!series.length) { svg.innerHTML = ''; return; }
+  const W = 1040, H = 340, padL = 56, padR = 16, padT = 18, padB = 34;
+  const devs = series.map((p) => p.dev);
+  let min = Math.min(...devs, -thresholdBps), max = Math.max(...devs, 0);
+  const span = Math.max(100, max - min); min -= span * 0.08; max += span * 0.08;
+  const x = (i) => padL + (i / Math.max(1, series.length - 1)) * (W - padL - padR);
+  const y = (v) => padT + ((max - v) / (max - min)) * (H - padT - padB);
+  const gridVals = [0, -thresholdBps, Math.round(min / 100) * 100].filter((v, i, a) => a.indexOf(v) === i);
+  let out = '';
+  for (const v of gridVals) {
+    const isTrig = v === -thresholdBps;
+    out += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y(v) + '" y2="' + y(v) +
+      '" stroke="' + (isTrig ? '#B3401E' : '#DAD2BF') + '" stroke-width="' + (isTrig ? 1.5 : 1) + '"' +
+      (isTrig ? ' stroke-dasharray="5 4"' : '') + '/>' +
+      '<text x="' + (padL - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-family="IBM Plex Mono" font-size="12" fill="' +
+      (isTrig ? '#B3401E' : '#6E6759') + '">' + signed(v) + '</text>';
+  }
+  const pts = series.map((p, i) => x(i).toFixed(1) + ',' + y(p.dev).toFixed(1)).join(' ');
+  out += '<polyline points="' + pts + '" fill="none" stroke="#171512" stroke-width="1.8" stroke-linejoin="round"/>';
+  series.forEach((p, i) => {
+    if (p.kind !== 'trade') return;
+    out += p.demo
+      ? '<circle cx="' + x(i) + '" cy="' + y(p.dev) + '" r="5" fill="#F6F2EA" stroke="#171512" stroke-width="1.8"/>'
+      : '<circle cx="' + x(i) + '" cy="' + y(p.dev) + '" r="5.5" fill="#B3401E"/>';
+  });
+  const first = series[0].ts.slice(5, 10), last = series[series.length - 1].ts.slice(5, 10);
+  out += '<text x="' + padL + '" y="' + (H - 8) + '" font-family="IBM Plex Mono" font-size="12" fill="#6E6759">' + first + '</text>' +
+    '<text x="' + (W - padR) + '" y="' + (H - 8) + '" text-anchor="end" font-family="IBM Plex Mono" font-size="12" fill="#6E6759">' + last + '</text>';
+  svg.innerHTML = out;
 }
 
 load();

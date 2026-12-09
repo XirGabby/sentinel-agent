@@ -243,7 +243,10 @@ module.exports = async (req, res) => {
       guardrails: { ...GUARDRAILS, productionTrades, demoTrades },
       counts,
       logSource: log.source,
-      entries: entries.slice(-40).reverse(),
+      entries: entries.slice(-60).reverse(),
+      series: entries
+        .filter((e) => e.deviationBps !== undefined && e.deviationBps !== null)
+        .map((e) => ({ ts: e.ts, dev: e.deviationBps, kind: e.kind, demo: !!e.demo })),
     });
   } catch (err) {
     res.status(502).json({ error: String(err && err.message ? err.message : err) });
