@@ -8,7 +8,7 @@ Sentinel takes a plain-English rule ("buy WETH when it dips 2% below its
 Uniswap v3 WETH/USDC pool live on-chain, and executes the swap via the
 Uniswap router inside guardrails (spend cap, slippage limit, token
 allowlist, kill switch). Every decision is logged with reasoning + tx hash
-on a live dashboard: **https://xirgabby-sentinel.vercel.app**
+on a live dashboard: **https://xirgabby-sentinel-agent.vercel.app**
 
 **Sepolia testnet ONLY. Never mainnet, never real ETH, never real money.**
 
@@ -63,7 +63,7 @@ so Dec 5 was the build/rehearsal day. The production rule still has not
 triggered naturally (deepest deviation −114 bps vs −200 needed across
 49+ hourly evaluations) — reported exactly as it stands.
 
-- **Dashboard live: https://xirgabby-sentinel.vercel.app** — rule, live
+- **Dashboard live: https://xirgabby-sentinel-agent.vercel.app** — rule, live
   spot vs 24h TWAP with bps-to-trigger, guardrail status, and the full
   decision log with Etherscan Sepolia links. Read-only: the API
   (`dashboard/api/status.js`) does raw `eth_call`s against Sepolia and
